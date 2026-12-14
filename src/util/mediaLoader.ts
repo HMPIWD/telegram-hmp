@@ -32,12 +32,36 @@ const DOWNLOAD_URL_PREFIX = './download/';
 const MAX_MEDIA_RETRIES = 5;
 const RELEASE_REVOKE_DELAY = 60000; // Lets the browser finish reading a blob it started saving
 
+const MAX_MEMORY_CACHE_ENTRIES = 350;
+const IDLE_TRIM_KEEP_ENTRIES = 120;
+const IDLE_TRIM_DELAY_MS = 20000;
+
 const memoryCache = new Map<string, ApiPreparedMedia>();
 const fetchPromises = new Map<string, Promise<ApiPreparedMedia | undefined>>();
 const progressCallbacks = new Map<string, Map<string, ApiOnProgress>>();
 const cancellableCallbacks = new Map<string, ApiOnProgress>();
 
 let memoryCacheGeneration = 0;
+
+function setMemoryCache(url: string, value: ApiPreparedMedia) {
+  if (memoryCache.has(url)) {
+    memoryCache.delete(url);
+  }
+  memoryCache.set(url, value);
+  trimMemoryCache(MAX_MEMORY_CACHE_ENTRIES);
+}
+
+function trimMemoryCache(limit: number) {
+  while (memoryCache.size > limit) {
+    const oldestKey = memoryCache.keys().next().value;
+    if (!oldestKey) break;
+    const media = memoryCache.get(oldestKey);
+    memoryCache.delete(oldestKey);
+    if (typeof media === 'string' && media.startsWith('blob:')) {
+      setTimeout(() => URL.revokeObjectURL(media), RELEASE_REVOKE_DELAY);
+    }
+  }
+}
 
 export function fetch<T extends ApiMediaFormat>(
   url: string,
@@ -64,6 +88,8 @@ export function fetch<T extends ApiMediaFormat>(
   // Fetching again would replace the cached blob URL, which stays in use, without revoking it
   const cached = memoryCache.get(url);
   if (cached !== undefined) {
+    memoryCache.delete(url);
+    memoryCache.set(url, cached);
     return Promise.resolve(cached);
   }
 
@@ -197,7 +223,7 @@ async function fetchFromCacheOrRemote(
       const prepared = prepareMedia(media);
 
       ensureCurrentMemoryCacheGeneration(generation, prepared);
-      memoryCache.set(url, prepared);
+      setMemoryCache(url, prepared);
 
       return prepared;
     }
@@ -231,7 +257,7 @@ async function fetchFromCacheOrRemote(
   }
 
   ensureCurrentMemoryCacheGeneration(generation, prepared);
-  memoryCache.set(url, prepared);
+  setMemoryCache(url, prepared);
 
   return prepared;
 }
@@ -334,4 +360,16 @@ if (IS_PROGRESSIVE_SUPPORTED) {
 function getRetryTimeout(retryNumber: number) {
   // 250ms, 500ms, 1s, 2s, 4s
   return 250 * 2 ** retryNumber;
+}
+
+if (typeof document !== 'undefined') {
+  let idleTrimTimer: number | undefined;
+  document.addEventListener('visibilitychange', () => {
+    clearTimeout(idleTrimTimer);
+    if (document.hidden) {
+      idleTrimTimer = window.setTimeout(() => {
+        trimMemoryCache(IDLE_TRIM_KEEP_ENTRIES);
+      }, IDLE_TRIM_DELAY_MS);
+    }
+  });
 }

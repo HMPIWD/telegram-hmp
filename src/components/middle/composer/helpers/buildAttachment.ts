@@ -13,6 +13,7 @@ import {
   preloadImage,
   preloadVideo,
 } from '../../../../util/files';
+import { getHmpSetting } from '../../../../util/hmpSettings';
 import { resizeImageInBackground } from '../../../../util/imageResize';
 import { createEditDocument, getAttachedStickers } from '../../../ui/mediaEditor/editDocument';
 
@@ -22,13 +23,48 @@ const MAX_THUMB_IMG_SIZE = 40; // px
 const MAX_ASPECT_RATIO = 20;
 const FILE_EXT_REGEX = /\.[^/.]+$/;
 
+async function stripImageExif(blob: Blob): Promise<Blob> {
+  if (
+    !getHmpSetting('stripExif')
+    || !SUPPORTED_PHOTO_CONTENT_TYPES.has(blob.type)
+    || blob.type === GIF_MIME_TYPE
+  ) {
+    return blob;
+  }
+
+  try {
+    const bitmap = await createImageBitmap(blob);
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      bitmap.close();
+      return blob;
+    }
+
+    ctx.drawImage(bitmap, 0, 0);
+    bitmap.close();
+
+    const cleanBlob = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob(resolve, blob.type, 0.96);
+    });
+
+    return cleanBlob || blob;
+  } catch {
+    return blob;
+  }
+}
+
 export default async function buildAttachment(
   filename: string, blob: Blob, options?: Partial<ApiAttachment>,
 ): Promise<ApiAttachment> {
-  const blobUrl = URL.createObjectURL(blob);
+  const safeBlob = await stripImageExif(blob);
+  const blobUrl = URL.createObjectURL(safeBlob);
 
   try {
-    return await buildAttachmentWithBlobUrl(filename, blob, blobUrl, options);
+    return await buildAttachmentWithBlobUrl(filename, safeBlob, blobUrl, options);
   } catch (err) {
     URL.revokeObjectURL(blobUrl);
     throw err;

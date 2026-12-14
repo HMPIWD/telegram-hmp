@@ -16,6 +16,8 @@ import { makeMessageTrackKey, makeScheduledMessageTrackKey } from '../../../util
 import * as playbackController from '../../../util/audioPlayback/playbackController';
 import { isChannelId, isUserId } from '../../../util/entities/ids';
 import { getCurrentTabId } from '../../../util/establishMultitabRole';
+import { saveGhostMessage } from '../../../util/hmpGhostDb';
+import { getHmpSetting } from '../../../util/hmpSettings';
 import {
   buildCollectionByKey, omit, unique,
 } from '../../../util/iteratees';
@@ -675,7 +677,33 @@ addActionHandler('apiUpdate', (global, actions, update): ActionReturnType => {
         global = clearMessageSummary(global, chatId, id);
       }
 
-      global = updateWithLocalMedia(global, chatId, id, false, message);
+      let nextMessageUpdate = message;
+      if (
+        getHmpSetting('ghostMode')
+        && message.editDate !== undefined
+        && message.editDate !== currentMessage.editDate
+      ) {
+        const oldText = currentMessage.content?.text?.text;
+        const newText = message.content?.text?.text;
+        if (oldText && newText !== undefined && oldText !== newText) {
+          const prevHistory = currentMessage.hmpEditHistory || [];
+          const prevDate = currentMessage.editDate || currentMessage.date;
+          const alreadyLogged = prevHistory.some((item) => item.text === oldText && item.date === prevDate);
+          if (!alreadyLogged) {
+            const nextHistory = [...prevHistory, { text: oldText, date: prevDate }];
+            nextMessageUpdate = {
+              ...message,
+              hmpEditHistory: nextHistory,
+            };
+            void saveGhostMessage({
+              ...currentMessage,
+              ...nextMessageUpdate,
+            });
+          }
+        }
+      }
+
+      global = updateWithLocalMedia(global, chatId, id, false, nextMessageUpdate);
 
       setGlobal(global);
 
@@ -1002,6 +1030,33 @@ addActionHandler('apiUpdate', (global, actions, update): ActionReturnType => {
 
     case 'deleteMessages': {
       const { ids, chatId } = update;
+
+      if (getHmpSetting('ghostMode')) {
+        const idsToDelete: number[] = [];
+        let hasGhostUpdates = false;
+
+        ids.forEach((id) => {
+          const targetChatId = chatId || selectCommonBoxChatId(global, id);
+          const message = targetChatId ? selectChatMessage(global, targetChatId, id) : undefined;
+          if (!targetChatId || !message || isLocalMessageId(id) || message.isTypingDraft) {
+            idsToDelete.push(id);
+            return;
+          }
+
+          const deletedSnapshot: ApiMessage = { ...message, hmpIsDeleted: true };
+          global = updateChatMessage(global, targetChatId, id, { hmpIsDeleted: true });
+          void saveGhostMessage(deletedSnapshot);
+          hasGhostUpdates = true;
+        });
+
+        if (hasGhostUpdates) {
+          setGlobal(global);
+        }
+        if (idsToDelete.length) {
+          deleteMessages(global, chatId, idsToDelete, actions);
+        }
+        break;
+      }
 
       deleteMessages(global, chatId, ids, actions);
       break;

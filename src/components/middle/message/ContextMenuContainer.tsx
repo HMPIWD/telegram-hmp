@@ -34,6 +34,7 @@ import {
   getIsDownloading,
   getMessageAudio,
   getMessageCustomEmojis,
+  getMessageText,
   getMessageVideo,
   getUniqueStickerSetsInfo,
   getUserFullName,
@@ -89,6 +90,8 @@ import { copyTextToClipboard } from '../../../util/clipboard';
 import { isUserId } from '../../../util/entities/ids';
 import { getTranslationCacheKey, parseTranslationCacheKey } from '../../../util/keys/translationKey';
 import { MEMO_EMPTY_ARRAY } from '../../../util/memo';
+import { useHmpModFeature } from '../../../util/hmpModAccess';
+import { addHmpReminder } from '../../../util/hmpReminders';
 import { getServerTime } from '../../../util/serverTime';
 import { getStarGiftOnchainOfferStatus } from '../../common/helpers/gifts';
 import { getSelectionAsFormattedText } from './helpers/getSelectionAsFormattedText';
@@ -119,6 +122,7 @@ export type OwnProps = {
   detectedLanguage?: string;
   repliesThreadInfo?: ApiThreadInfo;
   className?: string;
+  onInspectRaw?: NoneToVoidFunction;
   onClose: NoneToVoidFunction;
   onCloseAnimationEnd: NoneToVoidFunction;
 };
@@ -268,6 +272,7 @@ const ContextMenuContainer = ({
   savedMusicById,
   isSavedMusicLoading,
   isMessageProtected,
+  onInspectRaw,
   onClose,
   onCloseAnimationEnd,
 }: OwnProps & StateProps) => {
@@ -318,6 +323,7 @@ const ContextMenuContainer = ({
   } = getActions();
 
   const lang = useLang();
+  const hasRemindersAccess = useHmpModFeature('reminders');
   const userFullName = getUserFullName(lang, user);
 
   const noForwardsNotice = noForwardsPeerEnabled
@@ -814,6 +820,22 @@ const ContextMenuContainer = ({
     closeMenu();
   });
 
+  const handleInspectRaw = useLastCallback(() => {
+    closeMenu();
+    onInspectRaw?.();
+  });
+
+  const handleRemind = useLastCallback((delay: number | 'tomorrow') => {
+    const snippet = getMessageText(message)?.text || 'Медиа-сообщение';
+    const triggerAt = addHmpReminder(message.chatId, message.id, snippet, delay);
+    if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      Notification.requestPermission().catch(() => {});
+    }
+    const timeStr = new Date(triggerAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    showNotification({ message: `⏰ Напомню в ${timeStr}` });
+    closeMenu();
+  });
+
   const reportMessageIds = useMemo(() => (album ? album.messages : [message]).map(({ id }) => id), [album, message]);
 
   const handleReport = useLastCallback(() => {
@@ -930,6 +952,8 @@ const ContextMenuContainer = ({
         onTranslateWithTone={handleTranslateWithTone}
         onShowOriginal={handleShowOriginal}
         onSelectLanguage={handleSelectLanguage}
+        onInspectRaw={onInspectRaw ? handleInspectRaw : undefined}
+        onRemind={hasRemindersAccess ? handleRemind : undefined}
         userFullName={userFullName}
         canGift={canGift}
         canSendGram={canSendGram}

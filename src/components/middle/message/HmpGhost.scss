@@ -1,0 +1,94 @@
+.Message.hmp-deleted-message {
+  .message-content {
+    background-color: rgba(239, 68, 68, 0.14) !important;
+    border: 1px solid rgba(239, 68, 68, 0.45);
+  }
+
+  &.own .message-content {
+    background-color: rgba(239, 68, 68, 0.2) !important;
+  }
+}
+
+.hmp-deleted-badge {
+  color: #ef4444;
+  font-weight: 600;
+  margin-right: 4px;
+}
+
+.hmp-edit-history {
+  margin-top: 6px;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(128, 128, 128, 0.35);
+  font-size: 0.8125rem;
+}
+
+.hmp-edit-history-toggle {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--color-links);
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.hmp-edit-history-list {
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hmp-edit-history-item {
+  font-size: 0.75rem;
+  line-height: 1.35;
+  opacity: 0.85;
+  word-break: break-word;
+}
+
+.hmp-edit-history-time {
+  font-weight: 600;
+  opacity: 0.75;
+}
+
+.hmp-compact-collapsed {
+  max-height: 10.5em;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
+}
+
+.hmp-compact-toggle {
+  display: inline-block;
+  margin-top: 4px;
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--color-links);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.hmp-raw-json-pre {
+  margin: 0;
+  padding: 10px;
+  max-height: 55vh;
+  overflow: auto;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.25);
+  font-family: monospace;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: text;
+}

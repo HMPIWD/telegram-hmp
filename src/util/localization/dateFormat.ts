@@ -47,6 +47,7 @@ interface FormatRecentTimestampOptions extends AnchorDateOptions {
 interface FormatCompactTimestampOptions extends AnchorDateOptions {
   variant?: 'chat' | 'poll';
   withTime?: boolean;
+  timeStyle?: TimeStyle;
 }
 
 interface FormatCalendarDateOptions extends AnchorDateOptions {
@@ -194,19 +195,20 @@ export function formatCompactTimestamp(lang: LangFn, date: Date, options: Format
   const anchorDate = options.anchorDate || getAnchorDate();
   const calendarDayDiff = getCalendarDayDiff(date, anchorDate);
   const isPoll = options.variant === 'poll';
+  const timeStyle = options.timeStyle || 'short';
   if (calendarDayDiff === 0 || (!isPoll && calendarDayDiff > 0)) {
-    return formatDateTime(lang, date, { time: 'short' });
+    return formatDateTime(lang, date, { time: timeStyle });
   }
 
   const isWeekday = isPoll ? Math.abs(calendarDayDiff) <= WEEKDAYS_IN_CALENDAR_WINDOW
     : calendarDayDiff >= -WEEKDAYS_IN_CHAT_WINDOW;
   if (isWeekday) {
-    return formatDateTime(lang, date, { weekday: 'short', time: options.withTime ? 'short' : undefined });
+    return formatDateTime(lang, date, { weekday: 'short', time: options.withTime ? timeStyle : undefined });
   }
 
   return formatDateTime(lang, date, {
     date: isPoll ? 'numeric' : 'short',
-    time: options.withTime ? 'short' : undefined,
+    time: options.withTime ? timeStyle : undefined,
     includeYear: date.getFullYear() !== anchorDate.getFullYear(),
   });
 }

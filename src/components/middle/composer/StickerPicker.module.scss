@@ -52,9 +52,8 @@
   &.mainWithSearch {
     scrollbar-gutter: stable;
 
-    flex-grow: 1;
+    flex: 1 1 0%;
 
-    height: auto;
     min-height: 0;
     padding-bottom: var(--sticker-picker-header-height);
   }

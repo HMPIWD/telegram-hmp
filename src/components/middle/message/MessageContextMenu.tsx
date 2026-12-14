@@ -151,6 +151,8 @@ type OwnProps = {
   onTranslateWithTone?: (tone: TranslationTone) => void;
   onShowOriginal?: NoneToVoidFunction;
   onSelectLanguage?: NoneToVoidFunction;
+  onInspectRaw?: NoneToVoidFunction;
+  onRemind?: (delay: number | 'tomorrow') => void;
   onToggleReaction?: (reaction: ApiReaction) => void;
   onSendPaidReaction?: NoneToVoidFunction;
   onShowPaidReactionModal?: NoneToVoidFunction;
@@ -264,6 +266,8 @@ const MessageContextMenu = ({
   onTranslateWithTone,
   onShowOriginal,
   onSelectLanguage,
+  onInspectRaw,
+  onRemind,
   userFullName,
   canGift,
   canSendGram,
@@ -628,6 +632,33 @@ const MessageContextMenu = ({
           <MenuItem icon="play-story" onClick={onRepostToStory}>{lang('StoryRepostToStory')}</MenuItem>
         )}
         {canSelect && <MenuItem icon="select" onClick={onSelect}>{lang('CommonSelect')}</MenuItem>}
+        {onRemind && (
+          <NestedMenuItem
+            icon="schedule"
+            submenu={(
+              <>
+                <MenuItem onClick={() => onRemind(15 * 60)}>Через 15 минут</MenuItem>
+                <MenuItem onClick={() => onRemind(60 * 60)}>Через 1 час</MenuItem>
+                <MenuItem onClick={() => onRemind(3 * 60 * 60)}>Через 3 часа</MenuItem>
+                <MenuItem onClick={() => onRemind('tomorrow')}>Завтра в 10:00</MenuItem>
+              </>
+            )}
+          >
+            Напомнить (HMP)
+          </NestedMenuItem>
+        )}
+        {onInspectRaw && (
+          <MenuItem
+            customIcon={(
+              <span className="icon" style="font-family: monospace; font-weight: 700; font-size: 0.85rem;">
+                {'{}'}
+              </span>
+            )}
+            onClick={onInspectRaw}
+          >
+            Raw JSON
+          </MenuItem>
+        )}
         {canReport && <MenuItem icon="flag" onClick={onReport}>{lang('ReportPeerReport')}</MenuItem>}
         {canDelete && (message.anchorMsgId ? (
           <MenuItem destructive icon="reload" onClick={onDelete}>

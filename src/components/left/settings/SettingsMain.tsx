@@ -18,6 +18,8 @@ import { IS_ANDROID, IS_IOS } from '../../../util/browser/windowEnvironment';
 import buildClassName from '../../../util/buildClassName';
 import { formatStarsAsIcon, formatTonAsIcon, formatTonNumber } from '../../../util/localization/format';
 
+import { useHmpModAccess } from '../../../util/hmpModAccess';
+
 import useAppLayout from '../../../hooks/useAppLayout';
 import useHistoryBack from '../../../hooks/useHistoryBack';
 import useLang from '../../../hooks/useLang';
@@ -72,6 +74,7 @@ const SettingsMain = ({
   } = getActions();
 
   const lang = useLang();
+  const hasModAccess = useHmpModAccess();
 
   const { isMobile } = useAppLayout();
   const isMobileDevice = isMobile && (IS_IOS || IS_ANDROID);
@@ -112,6 +115,20 @@ const SettingsMain = ({
         )}
       </div>
       <div className={styles.menuSection}>
+        {/* HMP!settings Мод-пак */}
+        {hasModAccess && (
+          <Island>
+            <Row
+              before={<RowIcon name="settings-filled" color="purple" />}
+              title="HMP!settings"
+              subtitle="Моды, блокировка рекламы и приватность"
+              dividerInset={RowDividerInset.IconCompact}
+              onClick={() => openSettingsScreen({ screen: SettingsScreens.HmpSettings })}
+              testId="settings-hmp"
+            />
+          </Island>
+        )}
+
         {isWalletAvailable && (
           <Island>
             <Row

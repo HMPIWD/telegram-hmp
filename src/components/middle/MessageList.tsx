@@ -93,6 +93,8 @@ import {
 } from './helpers/messageListReserves';
 import { preventMessageInputBlur } from './helpers/preventMessageInputBlur';
 
+import { recordWellbeingSeconds } from '../../util/hmpWellbeing';
+
 import useInterval from '../../hooks/schedulers/useInterval';
 import useChatTheme from '../../hooks/useChatTheme';
 import useEffectWithPrevDeps from '../../hooks/useEffectWithPrevDeps';
@@ -182,6 +184,7 @@ type StateProps = {
   shouldAutoTranslate?: boolean;
   isActive?: boolean;
   canManageBotForumTopics?: boolean;
+  chatTitle?: string;
   shouldScrollToBottom?: boolean;
   reactionPollingPause?: { until: number; chatId: string };
   serverThemeSettings?: ApiThemeSettings;
@@ -262,6 +265,7 @@ const MessageList = ({
   hasFooter,
   isSynced,
   isActive,
+  chatTitle,
   canManageBotForumTopics,
   shouldScrollToBottom,
   // eslint-disable-next-line @typescript-eslint/no-shadow
@@ -640,6 +644,11 @@ const MessageList = ({
     currentLastMessage?.isTypingDraft && !currentLastMessage.isOutgoing,
   );
   const isCurrentLastMessageOwnSent = Boolean(currentLastMessage?.isOutgoing);
+
+  useInterval(() => {
+    if (!isActive || type !== 'thread' || isQuickPreview || document.hidden) return;
+    recordWellbeingSeconds(chatId, chatTitle || chatId, 5);
+  }, 5000);
 
   useInterval(() => {
     if (!messageIds || !messagesById || type === 'scheduled' || isAccountFrozen || !isActive) return;
@@ -1611,8 +1620,13 @@ export default memo(withGlobal<OwnProps>(
     } = tabState.focusedMessage || {};
     const shouldScrollToBottom = focusedChatId === chatId && focusedThreadId === threadId && !focusedMessageId;
 
+    const chatTitle = chat.title
+      || [user?.firstName, user?.lastName].filter(Boolean).join(' ')
+      || chatId;
+
     return {
       isActive,
+      chatTitle,
       areAdsEnabled,
       isChatLoaded: true,
       restrictionReasons: chat.restrictionReasons,

@@ -6,6 +6,8 @@ import type { IAnchorPosition, ThreadId } from '../../../types';
 
 import { EDITABLE_INPUT_CSS_SELECTOR, EDITABLE_INPUT_MODAL_CSS_SELECTOR } from '../../../config';
 import buildClassName from '../../../util/buildClassName';
+import { getHmpSetting } from '../../../util/hmpSettings';
+import { toggleStickerSidebar, useHmpStickerSidebar } from '../../../util/hmpStickerSidebar';
 
 import useFlag from '../../../hooks/useFlag';
 import useLang from '../../../hooks/useLang';
@@ -88,12 +90,15 @@ const SymbolMenuButton = ({
   const {
     addRecentEmoji,
     addRecentCustomEmoji,
+    setShouldCloseRightColumn,
   } = getActions();
 
   const triggerRef = useRef<HTMLDivElement>();
 
   const [isSymbolMenuLoaded, onSymbolMenuLoadingComplete] = useFlag();
   const [contextMenuAnchor, setContextMenuAnchor] = useState<IAnchorPosition | undefined>(undefined);
+  const isStickerSidebarOpen = useHmpStickerSidebar();
+  const useDockedPanel = !isMobile && !isAttachmentModal && getHmpSetting('desktopStickerSidebar');
 
   const lang = useLang();
 
@@ -104,7 +109,7 @@ const SymbolMenuButton = ({
 
   const isMenuOpen = isSymbolMenuOpen || Boolean(isSymbolMenuForced);
   const [handleMouseEnter, handleMouseLeave, markMouseInside] = useMouseInside(
-    isMenuOpen, closeSymbolMenu, undefined, isMobile,
+    isMenuOpen, closeSymbolMenu, undefined, isMobile || useDockedPanel,
   );
 
   useEffect(() => {
@@ -124,6 +129,13 @@ const SymbolMenuButton = ({
   const handleActivateSymbolMenu = useLastCallback(() => {
     closeBotCommandMenu?.();
     closeSendAsMenu?.();
+    if (useDockedPanel) {
+      if (!isStickerSidebarOpen) {
+        setShouldCloseRightColumn({ value: true });
+      }
+      toggleStickerSidebar();
+      return;
+    }
     openSymbolMenu();
     const triggerEl = triggerRef.current;
     if (!triggerEl) return;
@@ -158,7 +170,7 @@ const SymbolMenuButton = ({
       <SymbolMenu
         chatId={chatId}
         threadId={threadId}
-        isOpen={isSymbolMenuOpen || Boolean(isSymbolMenuForced)}
+        isOpen={isSymbolMenuOpen || Boolean(isSymbolMenuForced) || (useDockedPanel && isStickerSidebarOpen)}
         canSendGifs={canSendGifs}
         canSendStickers={canSendStickers}
         isMessageComposer={isMessageComposer}
@@ -197,6 +209,17 @@ const SymbolMenuButton = ({
           <Icon name="smile" />
           <Icon name="keyboard" />
           {isSymbolMenuOpen && !isSymbolMenuLoaded && <Spinner color="gray" />}
+        </Button>
+      ) : useDockedPanel ? (
+        <Button
+          testId="symbol-menu-button"
+          className={buildClassName('composer-action-button symbol-menu-button', isStickerSidebarOpen && 'activated')}
+          round
+          color="translucent"
+          onClick={handleActivateSymbolMenu}
+          ariaLabel={lang('AriaOpenSymbolMenu')}
+        >
+          <Icon name="smile" />
         </Button>
       ) : (
         <ResponsiveHoverButton

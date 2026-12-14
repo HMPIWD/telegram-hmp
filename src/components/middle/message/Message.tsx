@@ -144,6 +144,7 @@ import buildStyle from '../../../util/buildStyle';
 import { isUserId } from '../../../util/entities/ids';
 import { getMessageKey } from '../../../util/keys/messageKey';
 import { parseTranslationCacheKey } from '../../../util/keys/translationKey';
+import { formatDateTime, secondsToDate } from '../../../util/localization/dateFormat';
 import { getServerTime } from '../../../util/serverTime';
 import stopEvent from '../../../util/stopEvent';
 import { getRichQuoteTexts } from '../../../util/text/richQuote';
@@ -161,6 +162,9 @@ import useEffectWithPrevDeps from '../../../hooks/useEffectWithPrevDeps';
 import useEnsureMessage from '../../../hooks/useEnsureMessage';
 import useEnsureStory from '../../../hooks/useEnsureStory';
 import useFlag from '../../../hooks/useFlag';
+import { useHmpModFeature } from '../../../util/hmpModAccess';
+
+import useHmpSetting from '../../../hooks/useHmpSetting';
 import { useOnIntersect } from '../../../hooks/useIntersectionObserver';
 import useLang from '../../../hooks/useLang';
 import useLastCallback from '../../../hooks/useLastCallback';
@@ -229,6 +233,7 @@ import WebPage from './WebPage';
 import Widget from './Widget';
 
 import './Message.scss';
+import './HmpGhost.scss';
 
 type MessagePositionProperties = {
   isFirstInGroup: boolean;
@@ -552,6 +557,13 @@ const Message = ({
   const [isDeclineDialogOpen, openDeclineDialog, closeDeclineDialog] = useFlag();
   const [isShowingSummary, showSummary, hideSummary] = useFlag();
   const [declineReason, setDeclineReason] = useState('');
+  const [isEditHistoryOpen, setIsEditHistoryOpen] = useState(false);
+  const [isRawModalOpen, openRawModal, closeRawModal] = useFlag();
+  const isCompactMode = useHmpSetting('compactMode');
+  const isWhisperAiEnabled = useHmpSetting('whisperAi');
+  const hasGhostAccess = useHmpModFeature('ghostMode');
+  const hasRawJsonAccess = useHmpModFeature('rawJson');
+  const [isCompactExpanded, setIsCompactExpanded] = useState(false);
   const { isMobile, isTouchScreen } = useAppLayout();
 
   useOnIntersect(bottomMarkerRef, isTypingDraft || isLocalOnly ? undefined : observeIntersectionForBottom);
@@ -872,6 +884,7 @@ const Message = ({
     (hasActiveReactions || shouldPlayEffect) && 'has-active-effect',
     isStoryMention && 'is-story-mention',
     guestChatViaId && 'has-guest-avatar',
+    message.hmpIsDeleted && 'hmp-deleted-message',
   );
 
   const text = textMessage && getMessageContent(textMessage).text;
@@ -1480,7 +1493,7 @@ const Message = ({
             onHideTranscription={setIsTranscriptionHidden}
             isTranscriptionError={isTranscriptionError}
             isTranscribed={Boolean(transcribedText)}
-            canTranscribe={canTranscribeVoice && !hasTtl}
+            canTranscribe={(canTranscribeVoice || (isWhisperAiEnabled && !message.isEphemeral)) && !hasTtl}
             isTranscriptionHidden={isTranscriptionHidden}
             isTranscribing={isTranscribing}
           />
@@ -1507,7 +1520,7 @@ const Message = ({
             isTranscriptionError={isTranscriptionError}
             canDownload={!isProtected}
             onHideTranscription={setIsTranscriptionHidden}
-            canTranscribe={canTranscribeVoice && !hasTtl}
+            canTranscribe={(canTranscribeVoice || (isWhisperAiEnabled && !message.isEphemeral)) && !hasTtl}
           />
         )}
         {document && (
@@ -1608,16 +1621,64 @@ const Message = ({
                 text={lang('MessageUnsupported')}
               />
             )}
-            {hasText && !hasAnimatedEmoji && !isUnsupported && (
+            {hasText && !hasAnimatedEmoji && !isUnsupported && (() => {
+              const rawLen = text?.text?.length || 0;
+              const rawLines = text?.text ? text.text.split('\n').length : 0;
+              const isCompactCollapsible = isCompactMode && (rawLen > 450 || rawLines > 8);
+
+              return (
               <div className={textContentClass} dir="auto" ref={textRef}>
-                {renderMessageText()}
+                <div className={buildClassName(isCompactCollapsible && !isCompactExpanded && 'hmp-compact-collapsed')}>
+                  {renderMessageText()}
+                </div>
+                {isCompactCollapsible && (
+                  <button
+                    type="button"
+                    className="hmp-compact-toggle"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsCompactExpanded((prev) => !prev);
+                    }}
+                  >
+                    {isCompactExpanded ? 'Свернуть' : 'Читать далее...'}
+                  </button>
+                )}
                 {isNewTextPending && renderMessageTextAnimation()}
+                {hasGhostAccess && Boolean(message.hmpEditHistory?.length) && (
+                  <div className="hmp-edit-history">
+                    <button
+                      type="button"
+                      className="hmp-edit-history-toggle"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setIsEditHistoryOpen((prev) => !prev);
+                      }}
+                    >
+                      {isEditHistoryOpen
+                        ? 'Скрыть историю правок'
+                        : `История правок (${message.hmpEditHistory!.length})`}
+                    </button>
+                    {isEditHistoryOpen && (
+                      <div className="hmp-edit-history-list">
+                        {message.hmpEditHistory!.map((entry, idx) => (
+                          <div key={`${entry.date}-${idx}`} className="hmp-edit-history-item">
+                            <span className="hmp-edit-history-time">
+                              {formatDateTime(lang, secondsToDate(entry.date), { time: 'long' })}:
+                            </span>{' '}
+                            <span>{entry.text}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
                 {hasFactCheck && (
                   <FactCheck factCheck={factCheck} isToggleDisabled={isInSelectMode} />
                 )}
                 {metaPosition === 'in-text' && renderReactionsAndMeta()}
               </div>
-            )}
+              );
+            })()}
             {renderWebPage()}
           </>
         )}
@@ -2199,6 +2260,7 @@ const Message = ({
           albumTargetMessage={contextMenuAlbumMessage}
           messageListType={messageListType}
           threadId={threadId}
+          onInspectRaw={hasRawJsonAccess ? openRawModal : undefined}
           onClose={handleContextMenuClose}
           onCloseAnimationEnd={handleContextMenuHide}
           repliesThreadInfo={repliesThreadInfo}
@@ -2226,6 +2288,22 @@ const Message = ({
             onChange={handleDeclineReasonChange}
             maxLength={MAX_REASON_LENGTH}
           />
+        </ConfirmDialog>
+      )}
+      {isRawModalOpen && (
+        <ConfirmDialog
+          isOpen={isRawModalOpen}
+          onClose={closeRawModal}
+          title={`Raw JSON — Message #${message.id}`}
+          confirmLabel="Копировать JSON"
+          confirmHandler={() => {
+            navigator.clipboard?.writeText(JSON.stringify(message, null, 2));
+            closeRawModal();
+          }}
+        >
+          <pre className="hmp-raw-json-pre">
+            {JSON.stringify(message, null, 2)}
+          </pre>
         </ConfirmDialog>
       )}
     </div>

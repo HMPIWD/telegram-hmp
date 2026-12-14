@@ -17,6 +17,7 @@ import {
 } from '../../global/selectors';
 import { selectSharedSettings } from '../../global/selectors/sharedState.ts';
 import captureEscKeyListener from '../../util/captureEscKeyListener';
+import { setStickerSidebarOpen, useHmpStickerSidebar } from '../../util/hmpStickerSidebar';
 import { resolveTransitionName } from '../../util/resolveTransitionName.ts';
 
 import useCurrentOrPrev from '../../hooks/useCurrentOrPrev';
@@ -114,7 +115,9 @@ const RightColumn: FC<OwnProps & StateProps> = ({
   const [isProfileExpanded, setIsProfileExpanded] = useState(false);
   const isScrolledDown = profileState !== ProfileState.Profile;
 
+  const isStickerSidebarOpen = useHmpStickerSidebar();
   const isOpen = contentKey !== undefined;
+  const showStickerSidebar = !isMobile && isStickerSidebarOpen && !isOpen;
   const isProfile = contentKey === RightColumnContent.ChatInfo;
   const isManagement = contentKey === RightColumnContent.Management;
   const isStatistics = contentKey === RightColumnContent.Statistics;
@@ -307,6 +310,18 @@ const RightColumn: FC<OwnProps & StateProps> = ({
     }
   }, [shouldCloseRightColumn]);
 
+  useEffect(() => {
+    if (isOpen && isStickerSidebarOpen) {
+      setStickerSidebarOpen(false);
+    }
+  }, [isOpen, isStickerSidebarOpen]);
+
+  useEffect(() => {
+    if (!isChatSelected && isStickerSidebarOpen) {
+      setStickerSidebarOpen(false);
+    }
+  }, [isChatSelected, isStickerSidebarOpen]);
+
   // Close Right Column when it transforms into overlayed state on screen resize
   useEffect(() => {
     if (isOpen && isOverlaying) {
@@ -409,10 +424,30 @@ const RightColumn: FC<OwnProps & StateProps> = ({
       className={!isChatSelected ? 'is-hidden' : undefined}
     >
       {isOverlaying && (
-        <div className="overlay-backdrop" onClick={closeColumn} />
+        <div
+          className="overlay-backdrop"
+          onClick={showStickerSidebar ? () => setStickerSidebarOpen(false) : closeColumn}
+        />
       )}
       <div id="RightColumn">
-        <RightHeader
+        {showStickerSidebar && (
+          <div className="hmp-right-sticker-pane">
+            <div className="hmp-right-sticker-header">
+              <span>Стикеры и Эмодзи</span>
+              <button
+                type="button"
+                aria-label="Закрыть"
+                onClick={() => setStickerSidebarOpen(false)}
+                className="hmp-right-sticker-close"
+              >
+                ✕
+              </button>
+            </div>
+            <div id="hmp-right-sticker-slot" className="hmp-right-sticker-slot" />
+          </div>
+        )}
+        <div className="hmp-right-regular-pane" style={showStickerSidebar ? 'display: none;' : 'display: contents;'}>
+          <RightHeader
           chatId={chatId}
           threadId={threadId}
           isColumnOpen={isOpen}
@@ -452,6 +487,7 @@ const RightColumn: FC<OwnProps & StateProps> = ({
         >
           {renderContent}
         </Transition>
+        </div>
       </div>
     </div>
   );

@@ -19,6 +19,8 @@ import { isSafariPatchInProgress, patchSafariProgressiveAudio } from '../patchSa
 import safePlay from '../safePlay';
 import { fastRaf } from '../schedulers';
 import { createSignal } from '../signals';
+import { getHmpSetting } from '../hmpSettings';
+import { applyVoiceFx, computeSmartPlaybackRate } from './hmpVoiceFx';
 import {
   acquire, ensureVideo, peek, pin, reassignKey, release,
 } from './mediaPool';
@@ -311,7 +313,17 @@ export function setPlaybackRate(rate: number) {
   if (currentCapabilities.mediaSession === 'keep') return;
 
   const element = getCurrentElement();
-  if (element) element.playbackRate = rate;
+  if (element) {
+    element.playbackRate = rate;
+    applyVoiceFx(element, state.mediaType);
+  }
+}
+
+export function refreshHmpVoiceSettings() {
+  const element = getCurrentElement();
+  if (element && currentCapabilities.mediaSession !== 'keep') {
+    applyPlaybackRate(element);
+  }
 }
 
 export function setLoop(shouldLoop: boolean) {
@@ -350,12 +362,22 @@ function applyUserPlaybackParams(element: HTMLMediaElement) {
   }
 }
 
-function applyPlaybackRate(element: HTMLMediaElement) {
+function getTargetBaseRate(element: HTMLMediaElement) {
   const tabAudioPlayer = selectTabState(getGlobal()).audioPlayer;
   const duration = getDuration(element) || originalDuration;
   const canApplyRate = state.mediaType === 'voice' || duration > PLAYBACK_RATE_FOR_AUDIO_MIN_DURATION;
 
-  element.playbackRate = canApplyRate && tabAudioPlayer.isPlaybackRateActive ? tabAudioPlayer.playbackRate : 1;
+  if (state.mediaType === 'voice') {
+    const hmpSpeed = getHmpSetting('voiceSpeed');
+    if (hmpSpeed && hmpSpeed !== 1) return hmpSpeed;
+  }
+
+  return canApplyRate && tabAudioPlayer.isPlaybackRateActive ? tabAudioPlayer.playbackRate : 1;
+}
+
+function applyPlaybackRate(element: HTMLMediaElement) {
+  element.playbackRate = getTargetBaseRate(element);
+  applyVoiceFx(element, state.mediaType);
 }
 
 function getDuration(element: HTMLMediaElement) {
@@ -441,6 +463,7 @@ function bindElement(element: HTMLMediaElement) {
 
   element.addEventListener('play', () => {
     if (!isCurrent(element)) return;
+    if (currentCapabilities.mediaSession !== 'keep') applyPlaybackRate(element);
     updateState({ isPlaying: true, duration: getDuration(element) });
     startProgressLoop();
     if (state.mediaType === 'voice') markCurrentMessageRead();
@@ -525,6 +548,14 @@ function startProgressLoop() {
     isProgressLoopActive = Boolean(element && !element.paused && !element.ended && !element.error)
       && currentCapabilities.mediaSession !== 'keep' && duration > 0 && duration <= FRAME_PROGRESS_MAX_DURATION;
     if (!isProgressLoopActive) return false;
+
+    if (element && state.mediaType === 'voice' && getHmpSetting('voiceTrimSilence')) {
+      const baseRate = getTargetBaseRate(element);
+      const nextRate = computeSmartPlaybackRate(element, baseRate, state.mediaType);
+      if (Math.abs(element.playbackRate - nextRate) > 0.05) {
+        element.playbackRate = nextRate;
+      }
+    }
 
     syncPlayingProgress(element!, true);
     return true;

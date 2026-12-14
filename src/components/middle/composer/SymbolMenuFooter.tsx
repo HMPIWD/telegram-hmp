@@ -14,6 +14,7 @@ type OwnProps = {
   onRemoveSymbol: () => void;
   isAttachmentModal?: boolean;
   canSendPlainText?: boolean;
+  isDocked?: boolean;
 };
 
 export enum SymbolMenuTabs {
@@ -35,23 +36,27 @@ const SYMBOL_MENU_TAB_ICONS = {
 };
 
 const SymbolMenuFooter = ({
-  activeTab, onSwitchTab, onRemoveSymbol, isAttachmentModal, canSendPlainText,
+  activeTab, onSwitchTab, onRemoveSymbol, isAttachmentModal, canSendPlainText, isDocked,
 }: OwnProps) => {
   const lang = useLang();
 
   function renderTabButton(tab: SymbolMenuTabs) {
     return (
       <Button
-        className={`symbol-tab-button ${activeTab === tab ? 'activated' : ''}`}
-
+        className={buildClassName(
+          'symbol-tab-button',
+          isDocked && 'hmp-docked-tab',
+          activeTab === tab && 'activated',
+        )}
         onClick={() => onSwitchTab(tab)}
         ariaLabel={lang(SYMBOL_MENU_TAB_TITLES[tab])}
         testId={`symbol-tab-${SymbolMenuTabs[tab].toLowerCase()}`}
-        round
-        faded
+        round={!isDocked}
+        faded={!isDocked}
         color="translucent"
       >
         <i className={buildClassName('icon', SYMBOL_MENU_TAB_ICONS[tab])} />
+        {isDocked && <span className="hmp-docked-tab-label">{lang(SYMBOL_MENU_TAB_TITLES[tab])}</span>}
       </Button>
     );
   }
@@ -61,8 +66,12 @@ const SymbolMenuFooter = ({
   }
 
   return (
-    <div className="SymbolMenu-footer" onClick={stopPropagation} dir={lang.isRtl ? 'rtl' : undefined}>
-      {canSendPlainText && renderTabButton(SymbolMenuTabs.Emoji)}
+    <div
+      className={buildClassName('SymbolMenu-footer', isDocked && 'hmp-docked-tabs')}
+      onClick={stopPropagation}
+      dir={lang.isRtl ? 'rtl' : undefined}
+    >
+      {canSendPlainText !== false && renderTabButton(SymbolMenuTabs.Emoji)}
       {!isAttachmentModal && renderTabButton(SymbolMenuTabs.Stickers)}
       {!isAttachmentModal && renderTabButton(SymbolMenuTabs.GIFs)}
 

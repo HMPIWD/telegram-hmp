@@ -35,7 +35,8 @@
     transition: none !important;
   }
 
-  > .Transition {
+  > .Transition,
+  > .hmp-right-regular-pane > .Transition {
     // Sliding screens cover each other with the opaque column surface and show the glass under them
     --slide-background-color: #{mixins.opaque-fill(var(--color-background-secondary), var(--right-column-glass-tint))};
 

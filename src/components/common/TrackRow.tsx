@@ -32,7 +32,12 @@ import useAppLayout from '../../hooks/useAppLayout';
 import useAudioPlayback from '../../hooks/useAudioPlayback';
 import useBuffering from '../../hooks/useBuffering';
 import useContextMenuHandlers from '../../hooks/useContextMenuHandlers';
+import { refreshHmpVoiceSettings } from '../../util/audioPlayback/playbackController';
+import { useHmpModFeature } from '../../util/hmpModAccess';
+import { setHmpSetting } from '../../util/hmpSettings';
+
 import useForceUpdate from '../../hooks/useForceUpdate';
+import useHmpSetting from '../../hooks/useHmpSetting';
 import useLang from '../../hooks/useLang';
 import useLastCallback from '../../hooks/useLastCallback';
 import useShowTransitionDeprecated from '../../hooks/useShowTransitionDeprecated';
@@ -157,6 +162,17 @@ const TrackRow = ({
   const seekerRef = useRef<HTMLDivElement>();
 
   const lang = useLang();
+  const voiceSpeed = useHmpSetting('voiceSpeed');
+  const hasVoiceFxAccess = useHmpModFeature('voiceFx');
+
+  const handleCycleVoiceSpeed = useLastCallback((e: React.MouseEvent) => {
+    e.stopPropagation();
+    const steps = [1, 1.5, 2, 2.5, 3, 3.5, 0.5];
+    const idx = steps.indexOf(voiceSpeed);
+    const next = steps[(idx + 1) % steps.length];
+    setHmpSetting('voiceSpeed', next);
+    refreshHmpVoiceSettings();
+  });
 
   const { isMobile } = useAppLayout();
   const [isActivated, setIsActivated] = useState(false);
@@ -528,6 +544,8 @@ const TrackRow = ({
           onTranscribe,
           onHideTranscription,
           variant,
+          voiceSpeed,
+          hasVoiceFxAccess ? handleCycleVoiceSpeed : undefined,
         )
       )}
       {contextActions && contextMenuAnchor !== undefined && (
@@ -646,6 +664,8 @@ function renderVoice(
   onClickTranscribe?: VoidFunction,
   onHideTranscription?: (isHidden: boolean) => void,
   variant?: AudioVariant,
+  voiceSpeed = 1,
+  onCycleVoiceSpeed?: (e: React.MouseEvent) => void,
 ) {
   return (
     <div className="content">
@@ -694,13 +714,25 @@ function renderVoice(
           </Button>
         )}
       </div>
-      <p
-        className={buildClassName('voice-duration', variant !== 'oneTimeModal' && isMediaUnread && 'unread')}
-        dir="auto"
-      >
-        {playProgress === 0 || playProgress === 1
-          ? formatMediaDuration(media.duration) : formatMediaDuration(media.duration * playProgress)}
-      </p>
+      <div style="display: flex; align-items: center; gap: 6px;">
+        <p
+          className={buildClassName('voice-duration', variant !== 'oneTimeModal' && isMediaUnread && 'unread')}
+          dir="auto"
+        >
+          {playProgress === 0 || playProgress === 1
+            ? formatMediaDuration(media.duration) : formatMediaDuration(media.duration * playProgress)}
+        </p>
+        {onCycleVoiceSpeed && variant === 'inline' && (
+          <button
+            type="button"
+            onClick={onCycleVoiceSpeed}
+            title="Переключить скорость (HMP)"
+            style="border: none; background: rgba(128,128,128,0.2); color: inherit; border-radius: 6px; padding: 1px 5px; font-size: 0.7rem; font-weight: 700; cursor: pointer; line-height: 1.3;"
+          >
+            {voiceSpeed}x
+          </button>
+        )}
+      </div>
     </div>
   );
 }

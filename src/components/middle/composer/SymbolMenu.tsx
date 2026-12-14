@@ -13,7 +13,10 @@ import { selectIsContextMenuTranslucent, selectTabState } from '../../../global/
 import { selectSharedSettings } from '../../../global/selectors/sharedState';
 import { IS_TOUCH_ENV } from '../../../util/browser/windowEnvironment';
 import buildClassName from '../../../util/buildClassName';
+import { setStickerSidebarOpen, useHmpStickerSidebar } from '../../../util/hmpStickerSidebar';
 import { resolveTransitionName } from '../../../util/resolveTransitionName';
+
+import useHmpSetting from '../../../hooks/useHmpSetting';
 
 import useAppLayout from '../../../hooks/useAppLayout';
 import useLang from '../../../hooks/useLang';
@@ -30,6 +33,7 @@ import StickerPicker from './StickerPicker';
 import SymbolMenuFooter, { SYMBOL_MENU_TAB_TITLES, SymbolMenuTabs } from './SymbolMenuFooter';
 
 import './SymbolMenu.scss';
+import './HmpSymbolSidebar.scss';
 
 const ANIMATION_DURATION = 350;
 
@@ -105,10 +109,42 @@ const SymbolMenu = ({
 }: OwnProps & StateProps) => {
   const { loadEmojiSearchGroups, loadEmojiStickerGroups } = getActions();
 
-  const [activeTab, setActiveTab] = useState<SymbolMenuTabs>(SymbolMenuTabs.Emoji);
+  const { isMobile } = useAppLayout();
+  const isDockedSetting = useHmpSetting('desktopStickerSidebar');
+  const isStickerSidebarOpen = useHmpStickerSidebar();
+  const isDockedRight = !isMobile && !isAttachmentModal && isDockedSetting;
+  const effectiveOpen = isDockedRight ? isStickerSidebarOpen : isOpen;
+  const [dockSlotEl, setDockSlotEl] = useState<HTMLElement | null>(null);
+
+  const [activeTab, setActiveTab] = useState<SymbolMenuTabs>(
+    isDockedRight ? SymbolMenuTabs.Stickers : SymbolMenuTabs.Emoji,
+  );
+  const [visitedTabs, setVisitedTabs] = useState<Partial<Record<SymbolMenuTabs, boolean>>>(() => ({
+    [isDockedRight ? SymbolMenuTabs.Stickers : SymbolMenuTabs.Emoji]: true,
+  }));
   const [recentEmojis, setRecentEmojis] = useState<string[]>([]);
   const [recentCustomEmojis, setRecentCustomEmojis] = useState<string[]>([]);
-  const { isMobile } = useAppLayout();
+
+  useEffect(() => {
+    setVisitedTabs((prev) => (prev[activeTab] ? prev : { ...prev, [activeTab]: true }));
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (!isDockedRight || !isStickerSidebarOpen) {
+      setDockSlotEl(null);
+      return;
+    }
+    const el = document.getElementById('hmp-right-sticker-slot');
+    if (el) {
+      setDockSlotEl(el);
+    } else {
+      const raf = requestAnimationFrame(() => {
+        setDockSlotEl(document.getElementById('hmp-right-sticker-slot'));
+      });
+      return () => cancelAnimationFrame(raf);
+    }
+    return undefined;
+  }, [isDockedRight, isStickerSidebarOpen]);
 
   const {
     shouldRender, transitionClassNames, hasOpenClass,
@@ -117,7 +153,7 @@ const SymbolMenu = ({
 
   const lang = useLang();
 
-  if (!isActivated && isOpen) {
+  if (!isActivated && effectiveOpen) {
     isActivated = true;
   }
 
@@ -126,15 +162,15 @@ const SymbolMenu = ({
   }, [onLoad]);
 
   useEffect(() => {
-    if (isOpen) {
+    if (effectiveOpen) {
       loadEmojiSearchGroups();
       loadEmojiStickerGroups();
     }
-  }, [isOpen]);
+  }, [effectiveOpen]);
 
   // If we can't send plain text, we should always show the stickers tab
   useEffect(() => {
-    if (canSendPlainText) return;
+    if (canSendPlainText !== false) return;
     setActiveTab(SymbolMenuTabs.Stickers);
   }, [canSendPlainText]);
 
@@ -161,7 +197,7 @@ const SymbolMenu = ({
   const recentEmojisRef = useRef(recentEmojis);
   recentEmojisRef.current = recentEmojis;
   useEffect(() => {
-    if (!recentEmojisRef.current.length || isOpen) {
+    if (!recentEmojisRef.current.length || effectiveOpen) {
       return;
     }
 
@@ -170,7 +206,7 @@ const SymbolMenu = ({
     });
 
     setRecentEmojis([]);
-  }, [isOpen, addRecentEmoji]);
+  }, [effectiveOpen, addRecentEmoji]);
 
   const handleEmojiSelect = useLastCallback((emoji: string, name: string) => {
     setRecentEmojis((emojis) => [...emojis, name]);
@@ -181,7 +217,7 @@ const SymbolMenu = ({
   const recentCustomEmojisRef = useRef(recentCustomEmojis);
   recentCustomEmojisRef.current = recentCustomEmojis;
   useEffect(() => {
-    if (!recentCustomEmojisRef.current.length || isOpen) {
+    if (!recentCustomEmojisRef.current.length || effectiveOpen) {
       return;
     }
 
@@ -192,7 +228,7 @@ const SymbolMenu = ({
     });
 
     setRecentCustomEmojis([]);
-  }, [isOpen, addRecentCustomEmoji]);
+  }, [effectiveOpen, addRecentCustomEmoji]);
 
   const handleCustomEmojiSelect = useLastCallback((emoji: ApiSticker) => {
     setRecentCustomEmojis((ids) => [...ids, emoji.id]);
@@ -206,15 +242,15 @@ const SymbolMenu = ({
     onStickerSelect?.(sticker, isSilent, shouldSchedule, true, canUpdateStickerSetsOrder);
   });
 
-  function renderContent(isActive: boolean, isFrom: boolean) {
-    switch (activeTab) {
+  function renderTab(tab: SymbolMenuTabs, isActive: boolean, isFrom: boolean) {
+    switch (tab) {
       case SymbolMenuTabs.Emoji:
         return (
           <EmojiPicker
             className="picker-tab"
-            isHidden={!isOpen || !isActive}
+            isHidden={!effectiveOpen || !isActive}
             idPrefix={idPrefix}
-            loadAndPlay={isOpen && (isActive || isFrom)}
+            loadAndPlay={effectiveOpen && (isActive || isFrom)}
             chatId={chatId}
             isTranslucent={!isMobile && isBackgroundTranslucent}
             onEmojiSelect={handleEmojiSelect}
@@ -225,8 +261,8 @@ const SymbolMenu = ({
         return (
           <StickerPicker
             className="picker-tab"
-            isHidden={!isOpen || !isActive}
-            loadAndPlay={canSendStickers ? isOpen && (isActive || isFrom) : false}
+            isHidden={!effectiveOpen || !isActive}
+            loadAndPlay={canSendStickers ? effectiveOpen && (isActive || isFrom) : false}
             idPrefix={idPrefix}
             canSendStickers={canSendStickers}
             noContextMenus={!isMessageComposer}
@@ -240,7 +276,7 @@ const SymbolMenu = ({
         return (
           <GifPicker
             className="picker-tab"
-            loadAndPlay={canSendGifs ? isOpen && (isActive || isFrom) : false}
+            loadAndPlay={canSendGifs ? effectiveOpen && (isActive || isFrom) : false}
             canSendGifs={canSendGifs}
             onGifSelect={onGifSelect}
             onGifAddCaption={onGifAddCaption}
@@ -251,14 +287,45 @@ const SymbolMenu = ({
     return undefined;
   }
 
+  function renderContent(isActive: boolean, isFrom: boolean) {
+    return renderTab(activeTab, isActive, isFrom);
+  }
+
   function stopPropagation(event: any) {
     event.stopPropagation();
   }
 
+  const footer = (
+    <SymbolMenuFooter
+      activeTab={activeTab}
+      onSwitchTab={setActiveTab}
+      onRemoveSymbol={onRemoveSymbol}
+      isAttachmentModal={isAttachmentModal}
+      canSendPlainText={canSendPlainText}
+      isDocked={isDockedRight}
+    />
+  );
+
   const content = (
     <>
+      {isDockedRight && footer}
       <div className="SymbolMenu-main" data-testid="symbol-menu" onClick={stopPropagation}>
-        {isActivated && (
+        {isActivated && (isDockedRight ? (
+          <div className="hmp-docked-panes">
+            {[SymbolMenuTabs.Emoji, SymbolMenuTabs.Stickers, SymbolMenuTabs.GIFs].map((tab) => {
+              if (!visitedTabs[tab]) return undefined;
+              const isTabActive = activeTab === tab;
+              return (
+                <div
+                  key={tab}
+                  className={buildClassName('hmp-docked-pane', isTabActive ? 'is-active' : 'is-hidden')}
+                >
+                  {renderTab(tab, isTabActive, false)}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
           <Transition
             name={resolveTransitionName('slide', animationLevel)}
             activeKey={activeTab}
@@ -266,7 +333,7 @@ const SymbolMenu = ({
           >
             {renderContent}
           </Transition>
-        )}
+        ))}
       </div>
       {isMobile && (
         <Button
@@ -280,13 +347,7 @@ const SymbolMenu = ({
           iconName="close"
         />
       )}
-      <SymbolMenuFooter
-        activeTab={activeTab}
-        onSwitchTab={setActiveTab}
-        onRemoveSymbol={onRemoveSymbol}
-        isAttachmentModal={isAttachmentModal}
-        canSendPlainText={canSendPlainText}
-      />
+      {!isDockedRight && footer}
     </>
   );
 
@@ -315,6 +376,25 @@ const SymbolMenu = ({
     return (
       <Portal containerElement={keyboardSlotElement}>
         <div className={mobileClassName}>
+          {content}
+        </div>
+      </Portal>
+    );
+  }
+
+  if (isDockedRight) {
+    if (!isStickerSidebarOpen || !dockSlotEl) {
+      return undefined;
+    }
+
+    return (
+      <Portal containerElement={dockSlotEl}>
+        <div
+          className={buildClassName('SymbolMenu hmp-docked-symbol-menu', className)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setStickerSidebarOpen(false);
+          }}
+        >
           {content}
         </div>
       </Portal>

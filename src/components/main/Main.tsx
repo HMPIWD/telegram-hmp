@@ -49,6 +49,8 @@ import useInterval from '../../hooks/schedulers/useInterval';
 import useTimeout from '../../hooks/schedulers/useTimeout';
 import useTauriEvent from '../../hooks/tauri/useTauriEvent';
 import useAppLayout from '../../hooks/useAppLayout';
+import { useHmpStickerSidebar } from '../../util/hmpStickerSidebar';
+
 import useForceUpdate from '../../hooks/useForceUpdate';
 import useLang from '../../hooks/useLang';
 import useLastCallback from '../../hooks/useLastCallback';
@@ -547,26 +549,29 @@ const Main = ({
     });
   }, [isLeftColumnOpen, withInterfaceAnimations, forceUpdate]);
 
+  const isStickerSidebarOpen = useHmpStickerSidebar();
+  const effectiveRightColumnOpen = isRightColumnOpen || (!isMobile && isStickerSidebarOpen && isMiddleColumnOpen);
+
   useShowTransition({
     ref: containerRef,
-    isOpen: isRightColumnOpen,
+    isOpen: effectiveRightColumnOpen,
     noMountTransition: true,
     noCloseTransition: shouldSkipHistoryAnimations,
     prefix: 'right-column-',
   });
   const willAnimateRightColumnRef = useRef(false);
-  const [isNarrowMessageList, setIsNarrowMessageList] = useState(isRightColumnOpen);
+  const [isNarrowMessageList, setIsNarrowMessageList] = useState(effectiveRightColumnOpen);
 
   const isFullscreen = useFullscreenStatus();
 
   // Handle opening right column
-  useSyncEffect(([prevIsMiddleColumnOpen, prevIsRightColumnOpen]) => {
-    if (prevIsRightColumnOpen === undefined || isRightColumnOpen === prevIsRightColumnOpen) {
+  useSyncEffect(([prevIsMiddleColumnOpen, prevEffectiveRightOpen]) => {
+    if (prevEffectiveRightOpen === undefined || effectiveRightColumnOpen === prevEffectiveRightOpen) {
       return;
     }
 
     if (!prevIsMiddleColumnOpen || noRightColumnAnimation) {
-      setIsNarrowMessageList(isRightColumnOpen);
+      setIsNarrowMessageList(effectiveRightColumnOpen);
       return;
     }
 
@@ -578,9 +583,9 @@ const Main = ({
       endHeavyAnimation();
       willAnimateRightColumnRef.current = false;
       forceUpdate();
-      setIsNarrowMessageList(isRightColumnOpen);
+      setIsNarrowMessageList(effectiveRightColumnOpen);
     });
-  }, [isMiddleColumnOpen, isRightColumnOpen, noRightColumnAnimation, forceUpdate]);
+  }, [isMiddleColumnOpen, effectiveRightColumnOpen, noRightColumnAnimation, forceUpdate]);
 
   const bgClassName = buildClassName(
     !noRightColumnAnimation && backgroundStyles.withTransition,

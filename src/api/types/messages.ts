@@ -901,6 +901,8 @@ export interface ApiMessage {
   }; // Local field
   shouldSkipTypingAnimation?: true; // Local field
   wasTypingDraft?: boolean; // Local field
+  hmpIsDeleted?: boolean; // HMP Mod: Ghost Mode deleted marker
+  hmpEditHistory?: { text: string; date: number }[]; // HMP Mod: Ghost Mode edit history
 }
 
 export interface ApiReactions {

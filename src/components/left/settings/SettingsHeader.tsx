@@ -78,6 +78,8 @@ const SettingsHeader = ({
             onChange={onSearchQueryChange}
           />
         );
+      case SettingsScreens.HmpSettings:
+        return <h3>HMP!settings</h3>;
       case SettingsScreens.EditProfile:
         return <h3>{lang('SettingsInformation')}</h3>;
       case SettingsScreens.General:

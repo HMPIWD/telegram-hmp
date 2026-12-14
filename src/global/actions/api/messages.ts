@@ -37,6 +37,13 @@ import type {
 import { ApiMediaFormat, MAIN_THREAD_ID, MESSAGE_DELETED } from '../../../api/types';
 import { LoadMoreDirection } from '../../../types';
 
+import { getHmpAiAuth, type HmpAiAuth } from '../../../util/hmpAiAuth';
+import { processHmpCommand } from '../../../util/hmpCommands';
+import { initHmpRemindersChecker } from '../../../util/hmpReminders';
+
+initHmpRemindersChecker();
+import { getGhostMessagesByChat } from '../../../util/hmpGhostDb';
+import { getHmpSetting } from '../../../util/hmpSettings';
 import {
   GIF_MIME_TYPE,
   MAX_MEDIA_FILES_FOR_ALBUM,
@@ -84,6 +91,7 @@ import { callApi, cancelApiProgress } from '../../../api/gramjs';
 import {
   checkRichListItem,
   getIsSavedDialog,
+  getMediaHash,
   getOutgoingMessagesCount,
   getUserFullName,
   getVoiceMediaHash,
@@ -613,6 +621,17 @@ addActionHandler('sendMessage', async (global, actions, payload): Promise<void> 
 
   const { confirmedStars, shouldSendForwards } = payload;
   payload = omit(payload, ['tabId', 'confirmedStars', 'storyReplyInfo', 'shouldSendForwards', 'noCurrentStoryReply']);
+
+  if (getHmpSetting('pluginEngine') && payload.text) {
+    const cmdResult = processHmpCommand(payload.text);
+    if (cmdResult) {
+      if (cmdResult.handledLocally) {
+        actions.showNotification({ message: cmdResult.notice, tabId });
+        return;
+      }
+      payload = { ...payload, text: cmdResult.text };
+    }
+  }
 
   if (type === 'scheduled' && !payload.scheduledAt) {
     global = updateTabState(global, {
@@ -2135,6 +2154,15 @@ addActionHandler('transcribeAudio', async (global, actions, payload): Promise<vo
 
   const message = selectChatMessage(global, chatId, messageId);
   const voice = message?.content.voice;
+  const roundVideo = message?.content.video?.isRound ? message.content.video : undefined;
+  const hmpMedia = voice || roundVideo;
+  const hmpAuth = getHmpSetting('whisperAi') ? getHmpAiAuth() : undefined;
+
+  if (message && hmpMedia && hmpAuth) {
+    await transcribeWithHmpGroq(message, hmpMedia, hmpAuth);
+    return;
+  }
+
   if (voice && selectIsVoiceTranscriptionLocal(global)) {
     await transcribeVoiceOnDevice(chat, message, voice);
     return;
@@ -2156,6 +2184,65 @@ addActionHandler('transcribeAudio', async (global, actions, payload): Promise<vo
 
   setGlobal(global);
 });
+
+async function transcribeWithHmpGroq(
+  message: ApiMessage,
+  media: ApiVoice | ApiVideo,
+  auth: HmpAiAuth,
+) {
+  const { chatId, id: messageId } = message;
+  const transcriptionId = `hmp-whisper-${chatId}-${messageId}`;
+
+  const updateTranscription = (text: string, isPending: boolean, isError?: boolean) => {
+    let global = getGlobal();
+    global = updateChatMessage(global, chatId, messageId, {
+      transcriptionId,
+      isTranscriptionError: isError,
+    });
+    global = {
+      ...global,
+      transcriptions: {
+        ...global.transcriptions,
+        [transcriptionId]: { transcriptionId, text, isPending },
+      },
+    };
+    setGlobal(global);
+  };
+
+  updateTranscription('', true);
+
+  try {
+    const mediaHash = getMediaHash(media, 'inline');
+    if (!mediaHash) throw new Error('No media hash');
+
+    const blobUrl = await mediaLoader.fetch(mediaHash, ApiMediaFormat.BlobUrl);
+    if (!blobUrl) throw new Error('Media load failed');
+
+    const audioBlob = await fetchBlob(blobUrl);
+    const form = new FormData();
+    form.append('action', 'transcribe_blob');
+    form.append('file', audioBlob);
+
+    const res = await fetch(`${auth.supabaseUrl}/functions/v1/ai-helper`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${auth.accessToken}`,
+        apikey: auth.supabaseKey,
+      },
+      body: form,
+    });
+
+    const data = await res.json();
+    if (!res.ok || data?.error) {
+      throw new Error(data?.error || `HTTP ${res.status}`);
+    }
+
+    const text = String(data?.text || '').trim();
+    updateTranscription(text, false, !text);
+  } catch {
+    updateTranscription('', false, true);
+  }
+}
 
 async function transcribeVoiceOnDevice(chat: ApiChat, message: ApiMessage, voice: ApiVoice) {
   const { chatId, id: messageId } = message;
@@ -2470,7 +2557,39 @@ async function loadViewportMessages<T extends GlobalState>(
     messages, count, topics,
   } = result;
 
+  const ghostRecords = getHmpSetting('ghostMode')
+    ? await getGhostMessagesByChat(chatId)
+    : [];
+
   global = getGlobal();
+
+  let mergedRemoteMessages = messages;
+  if (ghostRecords.length) {
+      const ghostById = new Map(ghostRecords.map((g) => [g.id, g]));
+      const remoteById = new Map(messages.map((m) => [m.id, m]));
+
+      mergedRemoteMessages = messages.map((m) => {
+        const ghost = ghostById.get(m.id);
+        return ghost?.hmpEditHistory
+          ? { ...m, hmpEditHistory: ghost.hmpEditHistory }
+          : m;
+      });
+
+      const minId = messages.length ? Math.min(...messages.map((m) => m.id)) : 0;
+      const maxId = messages.length ? Math.max(...messages.map((m) => m.id)) : Infinity;
+      const isLatestSlice = !offsetId || direction === LoadMoreDirection.Forwards;
+
+      ghostRecords.forEach((ghost) => {
+        if (!ghost.hmpIsDeleted || remoteById.has(ghost.id)) return;
+        const ghostThreadId = selectThreadIdFromMessage(global, ghost) || MAIN_THREAD_ID;
+        if (ghostThreadId !== threadId) return;
+        if (ghost.id >= minId && (isLatestSlice || ghost.id <= maxId)) {
+          mergedRemoteMessages.push(ghost);
+        }
+      });
+
+      mergedRemoteMessages.sort((a, b) => a.id - b.id);
+  }
 
   const localTypingDrafts = selectThreadLocalStateParam(global, chatId, threadId, 'typingDraftIdByRandomId');
   const typingDraftMessages = localTypingDrafts ? Object.values(localTypingDrafts)
@@ -2479,7 +2598,7 @@ async function loadViewportMessages<T extends GlobalState>(
   const localMessages = chatId === SERVICE_NOTIFICATIONS_USER_ID
     ? global.serviceNotifications.filter(({ isDeleted }) => !isDeleted).map(({ message }) => message)
     : typingDraftMessages;
-  const allMessages = ([] as ApiMessage[]).concat(messages, localMessages);
+  const allMessages = ([] as ApiMessage[]).concat(mergedRemoteMessages, localMessages);
   const byId = buildCollectionByKey(allMessages, 'id');
   const ids = Object.keys(byId).map(Number);
 

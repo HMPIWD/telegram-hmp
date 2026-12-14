@@ -11,6 +11,8 @@ import { SettingsScreens } from '../../../types';
 import { selectTabState } from '../../../global/selectors';
 import { resolveTransitionName } from '../../../util/resolveTransitionName';
 
+import { useHmpModAccess } from '../../../util/hmpModAccess';
+
 import useTwoFaReducer from '../../../hooks/reducers/useTwoFaReducer';
 import useLastCallback from '../../../hooks/useLastCallback';
 import useScrollNotch from '../../../hooks/useScrollNotch';
@@ -35,6 +37,7 @@ import SettingsGeneral from './SettingsGeneral';
 import SettingsGeneralBackground from './SettingsGeneralBackground';
 import SettingsGeneralBackgroundColor from './SettingsGeneralBackgroundColor';
 import SettingsHeader from './SettingsHeader';
+import SettingsHmp from './SettingsHmp';
 import SettingsLanguage from './SettingsLanguage';
 import SettingsMain from './SettingsMain';
 import SettingsNotifications from './SettingsNotifications';
@@ -194,6 +197,7 @@ const Settings = ({
   } = getActions();
 
   const containerRef = useRef<HTMLDivElement>();
+  const hasModAccess = useHmpModAccess();
 
   const [getSearchQuery, setSearchQuery] = useSignal('');
 
@@ -574,6 +578,16 @@ const Settings = ({
             isActive={isScreenActive}
             onReset={handleReset}
           />
+        );
+
+      case SettingsScreens.HmpSettings:
+        return hasModAccess ? (
+          <SettingsHmp
+            isActive={isScreenActive}
+            onReset={handleReset}
+          />
+        ) : (
+          <SettingsMain isActive={isActive} onReset={handleReset} />
         );
 
       default:

@@ -18,7 +18,9 @@ import {
   getSuggestedChangesActionText,
   getSuggestedChangesInfo,
   isActionMessage,
+  isForwardedMessage,
   isOwnMessage,
+  isReplyToMessage,
   isServiceNotificationMessage,
 } from '../../global/helpers';
 import { getPeerTitle } from '../../global/helpers/peers';
@@ -34,6 +36,8 @@ import { consumePendingTopGrowth } from './helpers/messageListReserves';
 import { consumeMessageWidgetResize } from './helpers/messageWidgetResize';
 import { preventMessageInputBlur } from './helpers/preventMessageInputBlur';
 import { renderPeerLink } from './message/helpers/messageActions';
+
+import { useHmpModFeature } from '../../util/hmpModAccess';
 
 import useDerivedSignal from '../../hooks/useDerivedSignal';
 import useLang from '../../hooks/useLang';
@@ -53,6 +57,7 @@ import MessageListAccountInfo from './MessageListAccountInfo';
 import MessageListBottomMarker from './MessageListBottomMarker';
 
 import actionMessageStyles from './message/ActionMessage.module.scss';
+import './composer/HmpSymbolSidebar.scss';
 
 interface OwnProps {
   canShowAds?: boolean;
@@ -138,6 +143,33 @@ function senderGroupContainsOriginalId(
   });
 }
 
+const STICKER_STRIP_MIN_COUNT = 5;
+
+function isGroupableStickerMessage(
+  messageOrAlbum: ApiMessage | IAlbum | IDocumentGroup,
+  unreadDividerId?: number,
+): messageOrAlbum is ApiMessage {
+  if (isAlbum(messageOrAlbum) || isDocumentGroup(messageOrAlbum)) {
+    return false;
+  }
+
+  if (messageOrAlbum.id === unreadDividerId) {
+    return false;
+  }
+
+  return Boolean(
+    messageOrAlbum.content.sticker
+    && !messageOrAlbum.content.text
+    && !isActionMessage(messageOrAlbum)
+    && !isReplyToMessage(messageOrAlbum)
+    && !isForwardedMessage(messageOrAlbum)
+    && !messageOrAlbum.viaBotId
+    && !messageOrAlbum.guestChatViaId
+    && !messageOrAlbum.paidMessageStars
+    && !messageOrAlbum.suggestedPostInfo,
+  );
+}
+
 const MessageListContent = ({
   canShowAds,
   chatId,
@@ -184,6 +216,7 @@ const MessageListContent = ({
   onIntersectPinnedMessage,
 }: OwnProps) => {
   const { openHistoryCalendar } = getActions();
+  const hasStickerStripAccess = useHmpModFeature('stickerStrip');
 
   const messagesContainerRef = useRef<HTMLDivElement>();
   const prevContentHeightRef = useRef<number>();
@@ -414,72 +447,90 @@ const MessageListContent = ({
 
       let currentDocumentGroupHasThreadTop = false;
 
-      const senderGroupElements = senderGroup.map((
-        messageOrAlbum,
-        messageIndex,
-      ) => {
-        function renderMessageElement(
-          message: ApiMessage,
-          position: {
-            isFirstInGroup: boolean;
-            isLastInGroup: boolean;
-            isFirstInDocumentGroup: boolean;
-            isLastInDocumentGroup: boolean;
-            isLastInList: boolean;
-          },
-          isThreadTopMessage: boolean,
-          album?: IAlbum,
-          documentGroup?: IDocumentGroup,
-        ) {
-          const isOwn = isOwnMessage(message);
-          const originalId = getMessageOriginalId(message);
-          const isInLiveTail = liveTailStartOriginalId !== undefined && originalId >= liveTailStartOriginalId;
-          const key = isServiceNotificationMessage(message)
-            ? `${message.date}_${originalId}` : originalId;
-          const shouldShowGuestAvatar = isPrivate && !withUsers && Boolean(message.guestChatViaId);
-          const isJustAdded = addedMessageIdSet?.has(message.id)
-            || Boolean(album?.messages.some(({ id }) => addedMessageIdSet?.has(id)));
+      const lastItem = senderGroup[senderGroup.length - 1];
+      const lastMessage = isAlbum(lastItem)
+        ? lastItem.mainMessage
+        : isDocumentGroup(lastItem)
+          ? lastItem.messages[lastItem.messages.length - 1]
+          : lastItem;
+      const lastMessageId = getMessageOriginalId(lastMessage);
 
-          return compact([
-            message.id === memoUnreadDividerBeforeIdRef.current && unreadDivider,
-            message.paidMessageStars && !withUsers && message.sendingState !== 'messageSendingStateFailed'
-            && renderPaidMessageAction(message, album),
-            message.suggestedPostInfo && renderSuggestedPostInfoAction(message),
-            <Message
-              key={key}
-              message={message}
-              containerRef={containerRef}
-              observeIntersectionForBottom={observeIntersectionForReading}
-              observeIntersectionForLoading={observeIntersectionForLoading}
-              observeIntersectionForPlaying={observeIntersectionForPlaying}
-              album={album}
-              documentGroup={documentGroup}
-              noAvatars={noAvatars && !shouldShowGuestAvatar}
-              withAvatar={position.isLastInGroup && (withUsers || shouldShowGuestAvatar)
-                && !isOwn && (!isThreadTopMessage || !isComments)}
-              withSenderName={position.isFirstInGroup && (withUsers || shouldShowGuestAvatar) && !isOwn}
-              threadId={threadId}
-              messageListType={type}
-              noComments={shouldHideComments}
-              noReplies={!shouldHideComments || threadId !== MAIN_THREAD_ID || type === 'scheduled'}
-              appearanceOrder={noAppearanceAnimation ? 0 : messageCountToAnimate - ++appearanceIndex}
-              isJustAdded={isJustAdded}
-              isThreadTop={isThreadTopMessage}
-              isFirstInGroup={position.isFirstInGroup}
-              isLastInGroup={position.isLastInGroup}
-              isFirstInDocumentGroup={position.isFirstInDocumentGroup}
-              isLastInDocumentGroup={position.isLastInDocumentGroup}
-              isLastInList={position.isLastInList}
-              shouldIgnoreSendFocus={isInLiveTail && isOwn}
-              isQuickPreview={isQuickPreview}
-              memoFirstUnreadIdRef={memoFirstUnreadIdRef}
-              getIsMessageListReady={getIsReady}
-              isMessageListActive={isActive}
-              onMessageUnmount={onMessageUnmount}
-            />,
-          ]);
-        }
+      const isOwn = isOwnMessage(lastMessage);
 
+      const firstMessage = getSenderGroupFirstMessage(senderGroup);
+      const firstMessageId = getMessageOriginalId(firstMessage);
+
+      const isThreadTopMessage = lastMessage.id === threadId
+        || (firstMessage.id === threadId && Boolean(firstMessage.groupedId));
+
+      const shouldShowGuestAvatar = isPrivate && !withUsers && Boolean(lastMessage.guestChatViaId);
+
+      function renderMessageElement(
+        message: ApiMessage,
+        position: {
+          isFirstInGroup: boolean;
+          isLastInGroup: boolean;
+          isFirstInDocumentGroup: boolean;
+          isLastInDocumentGroup: boolean;
+          isLastInList: boolean;
+        },
+        isThreadTopMsg: boolean,
+        album?: IAlbum,
+        documentGroup?: IDocumentGroup,
+      ) {
+        const isOwnMsg = isOwnMessage(message);
+        const originalId = getMessageOriginalId(message);
+        const isInLiveTail = liveTailStartOriginalId !== undefined && originalId >= liveTailStartOriginalId;
+        const key = isServiceNotificationMessage(message)
+          ? `${message.date}_${originalId}` : originalId;
+        const hasGuestAvatar = isPrivate && !withUsers && Boolean(message.guestChatViaId);
+        const isJustAdded = addedMessageIdSet?.has(message.id)
+          || Boolean(album?.messages.some(({ id }) => addedMessageIdSet?.has(id)));
+
+        return compact([
+          message.id === memoUnreadDividerBeforeIdRef.current && unreadDivider,
+          message.paidMessageStars && !withUsers && message.sendingState !== 'messageSendingStateFailed'
+          && renderPaidMessageAction(message, album),
+          message.suggestedPostInfo && renderSuggestedPostInfoAction(message),
+          <Message
+            key={key}
+            message={message}
+            containerRef={containerRef}
+            observeIntersectionForBottom={observeIntersectionForReading}
+            observeIntersectionForLoading={observeIntersectionForLoading}
+            observeIntersectionForPlaying={observeIntersectionForPlaying}
+            album={album}
+            documentGroup={documentGroup}
+            noAvatars={noAvatars && !hasGuestAvatar}
+            withAvatar={position.isLastInGroup && (withUsers || hasGuestAvatar)
+              && !isOwnMsg && (!isThreadTopMsg || !isComments)}
+            withSenderName={position.isFirstInGroup && (withUsers || hasGuestAvatar) && !isOwnMsg}
+            threadId={threadId}
+            messageListType={type}
+            noComments={shouldHideComments}
+            noReplies={!shouldHideComments || threadId !== MAIN_THREAD_ID || type === 'scheduled'}
+            appearanceOrder={noAppearanceAnimation ? 0 : messageCountToAnimate - ++appearanceIndex}
+            isJustAdded={isJustAdded}
+            isThreadTop={isThreadTopMsg}
+            isFirstInGroup={position.isFirstInGroup}
+            isLastInGroup={position.isLastInGroup}
+            isFirstInDocumentGroup={position.isFirstInDocumentGroup}
+            isLastInDocumentGroup={position.isLastInDocumentGroup}
+            isLastInList={position.isLastInList}
+            shouldIgnoreSendFocus={isInLiveTail && isOwnMsg}
+            isQuickPreview={isQuickPreview}
+            memoFirstUnreadIdRef={memoFirstUnreadIdRef}
+            getIsMessageListReady={getIsReady}
+            isMessageListActive={isActive}
+            onMessageUnmount={onMessageUnmount}
+          />,
+        ]);
+      }
+
+      function renderSenderGroupItem(
+        messageOrAlbum: ApiMessage | IAlbum | IDocumentGroup,
+        messageIndex: number,
+      ) {
         if (isDocumentGroup(messageOrAlbum)) {
           const documentGroup = messageOrAlbum;
           return documentGroup.messages.map((docMessage, docIndex) => {
@@ -494,7 +545,7 @@ const MessageListContent = ({
               currentDocumentGroupHasThreadTop = true;
             }
 
-            const isThreadTopMessage = docMessage.id === threadId || currentDocumentGroupHasThreadTop;
+            const isThreadTopMsg = docMessage.id === threadId || currentDocumentGroupHasThreadTop;
 
             if (isLastInDocGroup) {
               currentDocumentGroupHasThreadTop = false;
@@ -513,7 +564,7 @@ const MessageListContent = ({
               ),
             };
 
-            return renderMessageElement(docMessage, position, isThreadTopMessage, undefined, documentGroup);
+            return renderMessageElement(docMessage, position, isThreadTopMsg, undefined, documentGroup);
           }).flat();
         }
 
@@ -524,7 +575,7 @@ const MessageListContent = ({
           anchorIdRef.current = getMessageHtmlId(message.id);
         }
 
-        const isThreadTopMessage = message.id === threadId;
+        const isThreadTopMsg = message.id === threadId;
 
         const position = {
           isFirstInGroup: messageIndex === 0,
@@ -538,27 +589,54 @@ const MessageListContent = ({
           ),
         };
 
-        return renderMessageElement(message, position, isThreadTopMessage, album);
-      }).flat();
+        return renderMessageElement(message, position, isThreadTopMsg, album);
+      }
 
-      const lastItem = senderGroup[senderGroup.length - 1];
-      const lastMessage = isAlbum(lastItem)
-        ? lastItem.mainMessage
-        : isDocumentGroup(lastItem)
-          ? lastItem.messages[lastItem.messages.length - 1]
-          : lastItem;
-      const lastMessageId = getMessageOriginalId(lastMessage);
+      const senderGroupElements: TeactNode[] = [];
+      let itemIndex = 0;
+
+      while (itemIndex < senderGroup.length) {
+        const currentItem = senderGroup[itemIndex];
+        if (isGroupableStickerMessage(currentItem, memoUnreadDividerBeforeIdRef.current)) {
+          let runEnd = itemIndex + 1;
+          while (
+            runEnd < senderGroup.length
+            && isGroupableStickerMessage(senderGroup[runEnd], memoUnreadDividerBeforeIdRef.current)
+          ) {
+            runEnd++;
+          }
+
+          if (hasStickerStripAccess && runEnd - itemIndex >= STICKER_STRIP_MIN_COUNT) {
+            const stripNodes: TeactNode[] = [];
+            for (let i = itemIndex; i < runEnd; i++) {
+              stripNodes.push(...renderSenderGroupItem(senderGroup[i], i));
+            }
+            const firstStickerMsg = currentItem;
+            const isOwnRun = isOwnMessage(firstStickerMsg);
+            const hasAvatarOffset = !isOwnRun && (withUsers || shouldShowGuestAvatar) && !noAvatars;
+
+            senderGroupElements.push(
+              <div
+                key={`sticker-strip-${getMessageOriginalId(firstStickerMsg)}`}
+                className={buildClassName(
+                  'hmp-sticker-strip custom-scroll',
+                  isOwnRun && 'own',
+                  hasAvatarOffset && 'with-avatar-offset',
+                )}
+              >
+                {stripNodes}
+              </div>,
+            );
+            itemIndex = runEnd;
+            continue;
+          }
+        }
+
+        senderGroupElements.push(...renderSenderGroupItem(currentItem, itemIndex));
+        itemIndex++;
+      }
+
       const lastAppearanceOrder = noAppearanceAnimation ? 0 : messageCountToAnimate - appearanceIndex;
-
-      const isOwn = isOwnMessage(lastMessage);
-
-      const firstMessage = getSenderGroupFirstMessage(senderGroup);
-      const firstMessageId = getMessageOriginalId(firstMessage);
-
-      const isThreadTopMessage = lastMessage.id === threadId
-        || (firstMessage.id === threadId && Boolean(firstMessage.groupedId));
-
-      const shouldShowGuestAvatar = isPrivate && !withUsers && Boolean(lastMessage.guestChatViaId);
       if (!withUsers && !shouldShowGuestAvatar) return senderGroupElements;
 
       // Keyed by the first message only, so appending a message updates the group instead of remounting it

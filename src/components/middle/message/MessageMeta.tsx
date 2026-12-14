@@ -16,7 +16,10 @@ import { getRepeatPeriodText } from '../../../util/scheduledMessages';
 import { formatIntegerCompact } from '../../../util/text/textFormat';
 import renderText from '../../common/helpers/renderText';
 
+import { useHmpModFeature } from '../../../util/hmpModAccess';
+
 import useFlag from '../../../hooks/useFlag';
+import useHmpSetting from '../../../hooks/useHmpSetting';
 import useLang from '../../../hooks/useLang';
 
 import AnimatedCounter from '../../common/AnimatedCounter';
@@ -68,6 +71,8 @@ const MessageMeta = ({
   const { showNotification } = getActions();
 
   const [isActivated, markActivated] = useFlag();
+  const showSeconds = useHmpSetting('exactTimestamps');
+  const hasGhostAccess = useHmpModFeature('ghostMode');
 
   const lang = useLang();
 
@@ -139,14 +144,21 @@ const MessageMeta = ({
   const shouldShowPrimaryEditedDate = Boolean(message.isEdited && isMessagePrimaryEditedDateEnabled);
 
   const date = useMemo(() => {
+    const timeStyle = showSeconds ? 'long' : 'short';
     if (shouldShowPrimaryEditedDate) {
-      return formatEditedDate(lang, message.date, message.editDate!, withFullDate, message.isVideoProcessingPending);
+      return formatEditedDate(
+        lang, message.date, message.editDate!, withFullDate, message.isVideoProcessingPending, showSeconds,
+      );
     }
 
-    const time = formatDateTime(lang, secondsToDate(message.date), { time: 'short' });
+    const time = formatDateTime(lang, secondsToDate(message.date), { time: timeStyle });
     const baseDate = !withFullDate
       ? time
-      : formatCompactTimestamp(lang, secondsToDate(message.forwardInfo?.date || message.date), { withTime: true });
+      : formatCompactTimestamp(
+        lang,
+        secondsToDate(message.forwardInfo?.date || message.date),
+        { withTime: true, timeStyle },
+      );
 
     if (repeatPeriodText) {
       return lang('FormatDateAtTime', { date: repeatPeriodText, time: baseDate });
@@ -155,7 +167,7 @@ const MessageMeta = ({
     return baseDate;
   }, [
     lang, message.date, message.editDate, message.forwardInfo?.date, message.isVideoProcessingPending,
-    repeatPeriodText, shouldShowPrimaryEditedDate, withFullDate,
+    repeatPeriodText, shouldShowPrimaryEditedDate, showSeconds, withFullDate,
   ]);
 
   const fullClassName = buildClassName(
@@ -212,11 +224,18 @@ const MessageMeta = ({
         </span>
       )}
       <span className="message-time" title={dateTitle} onMouseEnter={markActivated}>
+        {hasGhostAccess && message.hmpIsDeleted && (
+          <span className="hmp-deleted-badge">Удалено</span>
+        )}
         {Boolean(message.anchorMsgId) && `${lang('EphemeralUpdated')} `}
         {message.forwardInfo?.isImported && (
           <>
             <span className="message-imported" onClick={handleImportedClick}>
-              {formatDateTime(lang, secondsToDate(message.forwardInfo.date), { date: 'short', time: 'short' })}
+              {formatDateTime(
+                lang,
+                secondsToDate(message.forwardInfo.date),
+                { date: 'short', time: showSeconds ? 'long' : 'short' },
+              )}
             </span>
             <span className="message-imported" onClick={handleImportedClick}>{lang('MessageMetaImported')}</span>
           </>
@@ -234,11 +253,16 @@ const MessageMeta = ({
 };
 
 function formatEditedDate(
-  lang: LangFn, messageDate: number, editDate: number, withFullDate?: boolean, isApproximate?: boolean,
+  lang: LangFn,
+  messageDate: number,
+  editDate: number,
+  withFullDate?: boolean,
+  isApproximate?: boolean,
+  showSeconds?: boolean,
 ) {
   const editedDate = secondsToDate(editDate);
   const originalDate = secondsToDate(messageDate);
-  const formattedTime = formatDateTime(lang, editedDate, { time: 'short' });
+  const formattedTime = formatDateTime(lang, editedDate, { time: showSeconds ? 'long' : 'short' });
   const time = isApproximate ? `${lang('MessageMetaApproximate')} ${formattedTime}` : formattedTime;
   const shouldShowDate = withFullDate || !isSameLocalDay(editedDate, originalDate);
 
