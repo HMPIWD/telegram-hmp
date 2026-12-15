@@ -729,3 +729,18 @@
     visibility: visible;
   }
 }
+
+.MessageList.is-drag-selecting,
+.MessageList.is-drag-selecting * {
+  user-select: none !important;
+}
+
+.hmp-tg-drag-marquee {
+  pointer-events: none;
+  position: fixed;
+  z-index: 9999;
+  border: 1.5px solid var(--color-primary, #38bdf8);
+  border-radius: 0.5rem;
+  background-color: color-mix(in srgb, var(--color-primary, #38bdf8) 16%, transparent);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
+}

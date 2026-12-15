@@ -52,6 +52,7 @@ import {
   selectIsChatWithSelf,
   selectIsCurrentUserFrozen,
   selectIsInSelectMode,
+  selectIsMessageSelected,
   selectIsViewportNewest,
   selectMonoforumChannel,
   selectPerformanceSettingsValue,
@@ -324,6 +325,7 @@ const MessageList = ({
   const {
     loadViewportMessages, setScrollOffset, loadSponsoredMessages, loadMessageReactions, copyMessagesByIds,
     loadMessageViews, loadPeerStoriesByIds, loadFactChecks, requestChatTranslation, trimViewportToLatest,
+    toggleMessageSelection,
   } = getActions();
   const lang = useLang();
 
@@ -1533,6 +1535,235 @@ const MessageList = ({
     );
   }
 
+  const dragCleanupRef = useRef<(() => void) | undefined>();
+
+  useUnmountCleanup(() => {
+    dragCleanupRef.current?.();
+  });
+
+  const handleListMouseDown = useLastCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    preventMessageInputBlur(e);
+
+    if (
+      e.button !== 0
+      || activeKey !== Content.MessageList
+      || isQuickPreview
+      || isAccountFrozen
+    ) {
+      return;
+    }
+
+    const container = containerRef.current;
+    const target = e.target as HTMLElement | null;
+    if (!container || !target) return;
+
+    const rect = container.getBoundingClientRect();
+    // Игнорируем клик по скроллбару
+    if (e.clientX >= rect.left + container.clientWidth) return;
+
+    if (target.closest(
+      'button, a, input, textarea, select, video, audio, [role="button"], '
+      + '.Button, .InlineButtons, .quick-reaction, .ReactionButton, .message-action-button, '
+      + '.sticky-date-text, .topic-pill, .Menu, .bubble',
+    )) {
+      return;
+    }
+
+    const startMsgEl = target.closest<HTMLElement>('.message-list-item[data-message-id]');
+    const startedInSelectableText = Boolean(
+      !isSelectModeActive
+      && startMsgEl
+      && target.closest(
+        '.text-content, .message-title, .EmbeddedMessage, .transcription, .Poll, .TodoList, .WebPage, pre, code',
+      ),
+    );
+
+    const startClientX = e.clientX;
+    const startClientY = e.clientY;
+    const startDocX = startClientX - rect.left;
+    const startDocY = startClientY - rect.top + container.scrollTop;
+    const startMsgRect = startMsgEl?.getBoundingClientRect();
+
+    let lastClientX = startClientX;
+    let lastClientY = startClientY;
+    let isDragging = false;
+    let marqueeEl: HTMLDivElement | undefined;
+    let autoScrollRaf: number | undefined;
+    let initialSelectedIds = new Set<number>();
+    const cachedRowRanges = new Map<number, { top: number; bottom: number }>();
+
+    const captureInitialSelection = () => {
+      const global = getGlobal();
+      const selIds = selectTabState(global).selectedMessages?.messageIds || [];
+      initialSelectedIds = new Set(selIds);
+    };
+
+    const syncDragSelection = () => {
+      const cRect = container.getBoundingClientRect();
+      const originClientX = cRect.left + startDocX;
+      const originClientY = cRect.top + (startDocY - container.scrollTop);
+      const clampedOriginX = Math.max(cRect.left, Math.min(cRect.left + container.clientWidth, originClientX));
+      const clampedOriginY = Math.max(cRect.top, Math.min(cRect.bottom, originClientY));
+      const clampedCurX = Math.max(cRect.left, Math.min(cRect.left + container.clientWidth, lastClientX));
+      const clampedCurY = Math.max(cRect.top, Math.min(cRect.bottom, lastClientY));
+
+      const boxLeft = Math.min(clampedOriginX, clampedCurX);
+      const boxTop = Math.min(clampedOriginY, clampedCurY);
+      const boxRight = Math.max(clampedOriginX, clampedCurX);
+      const boxBottom = Math.max(clampedOriginY, clampedCurY);
+
+      if (marqueeEl) {
+        marqueeEl.style.left = `${boxLeft}px`;
+        marqueeEl.style.top = `${boxTop}px`;
+        marqueeEl.style.width = `${Math.max(2, boxRight - boxLeft)}px`;
+        marqueeEl.style.height = `${Math.max(2, boxBottom - boxTop)}px`;
+      }
+
+      const curDocY = lastClientY - cRect.top + container.scrollTop;
+      const minDocY = Math.min(startDocY, curDocY);
+      const maxDocY = Math.max(startDocY, curDocY);
+
+      const items = container.querySelectorAll<HTMLElement>('.message-list-item[data-message-id]');
+      items.forEach((el) => {
+        const msgId = Number(el.dataset.messageId);
+        if (!msgId) return;
+        const r = el.getBoundingClientRect();
+        cachedRowRanges.set(msgId, {
+          top: r.top - cRect.top + container.scrollTop,
+          bottom: r.bottom - cRect.top + container.scrollTop,
+        });
+      });
+
+      const targetIds = new Set<number>(initialSelectedIds);
+      const msgMap = renderDataRef.current?.renderMessagesById;
+      const msgIds = renderDataRef.current?.renderMessageIds;
+
+      cachedRowRanges.forEach(({ top, bottom }, msgId) => {
+        if (bottom >= minDocY && top <= maxDocY) {
+          const msg = msgMap?.[msgId];
+          if (msg?.isEphemeral) return;
+          if (msg?.isInAlbum && msg.groupedId && msgIds) {
+            msgIds.forEach((mid) => {
+              if (msgMap?.[mid]?.groupedId === msg.groupedId) {
+                targetIds.add(mid);
+              }
+            });
+          } else {
+            targetIds.add(msgId);
+          }
+        }
+      });
+
+      const global = getGlobal();
+      const currentIds = new Set<number>(
+        selectTabState(global).selectedMessages?.messageIds || [],
+      );
+      const handledGroups = new Set<string>();
+
+      const applyToggle = (id: number) => {
+        const msg = msgMap?.[id];
+        if (msg?.isInAlbum && msg.groupedId) {
+          if (handledGroups.has(msg.groupedId)) return;
+          handledGroups.add(msg.groupedId);
+          const childIds = msgIds?.filter((mid) => msgMap?.[mid]?.groupedId === msg.groupedId);
+          toggleMessageSelection({ messageId: id, childMessageIds: childIds });
+        } else {
+          toggleMessageSelection({ messageId: id });
+        }
+      };
+
+      targetIds.forEach((id) => {
+        if (!currentIds.has(id) && !selectIsMessageSelected(getGlobal(), id)) {
+          applyToggle(id);
+        }
+      });
+      currentIds.forEach((id) => {
+        if (!targetIds.has(id) && selectIsMessageSelected(getGlobal(), id)) {
+          applyToggle(id);
+        }
+      });
+    };
+
+    const tickAutoScroll = () => {
+      if (!isDragging) return;
+      const cRect = container.getBoundingClientRect();
+      const edge = 46;
+      let delta = 0;
+      if (lastClientY < cRect.top + edge) {
+        delta = -Math.ceil(((cRect.top + edge - lastClientY) / edge) * 14);
+      } else if (lastClientY > cRect.bottom - edge) {
+        delta = Math.ceil(((lastClientY - (cRect.bottom - edge)) / edge) * 14);
+      }
+      if (delta !== 0) {
+        container.scrollTop += delta;
+        syncDragSelection();
+      }
+      autoScrollRaf = requestAnimationFrame(tickAutoScroll);
+    };
+
+    const activateDrag = () => {
+      isDragging = true;
+      captureInitialSelection();
+      window.getSelection()?.removeAllRanges();
+      addExtraClass(container, 'is-drag-selecting');
+      marqueeEl = document.createElement('div');
+      marqueeEl.className = 'hmp-tg-drag-marquee';
+      document.body.appendChild(marqueeEl);
+      autoScrollRaf = requestAnimationFrame(tickAutoScroll);
+    };
+
+    const onMouseMove = (ev: MouseEvent) => {
+      lastClientX = ev.clientX;
+      lastClientY = ev.clientY;
+
+      if (!isDragging) {
+        const dist = Math.hypot(ev.clientX - startClientX, ev.clientY - startClientY);
+        if (dist < 6) return;
+
+        if (startedInSelectableText && startMsgRect) {
+          const leftOriginBubble = ev.clientY < startMsgRect.top - 4 || ev.clientY > startMsgRect.bottom + 4;
+          if (!leftOriginBubble || Math.abs(ev.clientY - startClientY) < 8) {
+            return;
+          }
+        }
+        activateDrag();
+      }
+
+      syncDragSelection();
+    };
+
+    const cleanup = (fromMouseUp = false) => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+      window.removeEventListener('blur', onBlur);
+      if (autoScrollRaf) cancelAnimationFrame(autoScrollRaf);
+      removeExtraClass(container, 'is-drag-selecting');
+      if (marqueeEl) {
+        marqueeEl.remove();
+        marqueeEl = undefined;
+      }
+      dragCleanupRef.current = undefined;
+
+      if (fromMouseUp && isDragging) {
+        const blockNextClick = (clickEv: MouseEvent) => {
+          clickEv.stopPropagation();
+          clickEv.preventDefault();
+        };
+        window.addEventListener('click', blockNextClick, true);
+        window.setTimeout(() => window.removeEventListener('click', blockNextClick, true), 80);
+      }
+      isDragging = false;
+    };
+
+    const onMouseUp = () => cleanup(true);
+    const onBlur = () => cleanup(false);
+
+    dragCleanupRef.current = () => cleanup(false);
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+    window.addEventListener('blur', onBlur);
+  });
+
   return (
     <Transition
       ref={containerRef}
@@ -1542,7 +1773,7 @@ const MessageList = ({
       shouldCleanup
       onScroll={handleScroll}
       onWheel={handleWheel}
-      onMouseDown={preventMessageInputBlur}
+      onMouseDown={handleListMouseDown}
     >
       {renderContent()}
     </Transition>

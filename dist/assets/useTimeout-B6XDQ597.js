@@ -1,0 +1,2 @@
+import{OO as e,_C as t}from"./index-DFPb9u-e.js";function n(n,r){let i=t(n);e(()=>{if(typeof r!=`number`)return;let e=setTimeout(()=>i(),r);return()=>clearTimeout(e)},[r])}export{n as t};
+//# sourceMappingURL=useTimeout-B6XDQ597.js.map
