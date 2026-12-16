@@ -1,2 +1,6 @@
 /*
   Content-Security-Policy: frame-ancestors 'self' https://hmp-msg.vercel.app http://localhost:5173 http://localhost https://localhost capacitor://localhost
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: geolocation=(), payment=(), usb=()
+  Access-Control-Allow-Origin: https://hmp-msg.vercel.app
