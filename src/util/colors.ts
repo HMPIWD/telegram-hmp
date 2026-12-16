@@ -1,5 +1,6 @@
 import { buildColor, type Color, convertColor, getLuminance, mixColors, serializeColor } from '../lib/color';
 import { preloadImage } from './files';
+import { computeAverageColor, type HmpWasm, loadHmpWasm } from './hmpWasm';
 
 const LUMA_THRESHOLD = 128;
 const RGB_CHANNEL_MAX = 255;
@@ -20,12 +21,12 @@ const IMAGE_DATA_OPTIONS: ImageDataSettings[] = [
 ];
 
 export async function getAverageColor(url: string): Promise<Color> {
-  const image = await preloadImage(url);
+  const [image, hmpWasm] = await Promise.all([preloadImage(url), loadHmpWasm()]);
   const height = image.naturalHeight || image.offsetHeight || image.height;
   const width = image.naturalWidth || image.offsetWidth || image.width;
 
   for (const options of IMAGE_DATA_OPTIONS) {
-    const color = getAverageColorForOptions(image, width, height, options);
+    const color = getAverageColorForOptions(image, width, height, options, hmpWasm);
     if (color) return color;
   }
 
@@ -177,6 +178,7 @@ function getAverageColorForOptions(
   width: number,
   height: number,
   options: ImageDataSettings,
+  hmpWasm?: HmpWasm,
 ) {
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d', {
@@ -190,15 +192,22 @@ function getAverageColorForOptions(
   context.drawImage(image, 0, 0);
 
   try {
-    return buildAverageColor(context.getImageData(0, 0, width, height, options));
+    return buildAverageColor(context.getImageData(0, 0, width, height, options), hmpWasm);
   } catch {
     return undefined;
   }
 }
 
-function buildAverageColor(imageData: ImageData) {
+function buildAverageColor(imageData: ImageData, hmpWasm?: HmpWasm) {
   const { data } = imageData;
   const colorSpace = imageData.colorSpace === 'display-p3' ? 'p3' : 'srgb';
+  const average = computeAverageColor(hmpWasm, data);
+  if (average) {
+    const [red, green, blue, count] = average;
+    if (!count) return buildFallbackColor();
+    return buildColor({ space: colorSpace, coords: [red, green, blue] });
+  }
+
   const channelMax = data instanceof Uint8ClampedArray ? RGB_CHANNEL_MAX : 1;
   const rgb = [0, 0, 0];
   let count = 0;

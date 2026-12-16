@@ -1,0 +1,2 @@
+import{LO as e,yC as t}from"./index-zTGwSMQ0.js";function n(n,r){let i=t(n);e(()=>{if(typeof r!=`number`)return;let e=setTimeout(()=>i(),r);return()=>clearTimeout(e)},[r])}export{n as t};
+//# sourceMappingURL=useTimeout-2ClsHo28.js.map

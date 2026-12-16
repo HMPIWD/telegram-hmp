@@ -1,0 +1,2 @@
+import{Gj as e,qE as t}from"./index-zTGwSMQ0.js";function n(e){return e.reduce((e,{amount:t})=>e+BigInt(t),0n)}function r(r,i){return n(r)+t(i??0n,e*BigInt(r.length))}function i({messages:e,gaslessMessages:t,isGaslessAvailable:i},a,o){return o&&(t||i)?n(t??e):r(e,a)}export{n,i as r,r as t};
+//# sourceMappingURL=walletTransferCost-BSFg9R-1.js.map

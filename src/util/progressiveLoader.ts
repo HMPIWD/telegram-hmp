@@ -5,8 +5,7 @@ import { callApi } from '../api/gramjs';
 const MB = 1024 * 1024;
 const DEFAULT_PART_SIZE = 0.25 * MB;
 const MAX_END_TO_CACHE = 5 * MB - 1; // We only cache the first 5 MB of each file
-// The story ribbon prefetches 5 videos per peer, 2 MB each. The prefetch is best-effort, so older
-// chunks are evicted first and a cache miss only delays playback until the chunk is fetched again.
+// Story prefetch is best-effort: a cache miss only delays playback until the chunk is fetched again
 const MAX_CACHE_BYTES = 64 * MB;
 
 // Iterates from the least recently used chunk
@@ -15,14 +14,17 @@ let bufferCacheBytes = 0;
 const sizeCache = new Map<string, number>();
 const pendingRequests = new Map<string, Promise<{ arrayBuffer?: ArrayBuffer; fullSize?: number } | undefined>>();
 
-// Dozens of prefetched stories can pin most of MAX_CACHE_BYTES. Everything here is re-downloadable,
-// so a background page drops it instead of keeping the buffers alive.
+// Every cached chunk is re-downloadable, so a background page drops it instead of retaining buffers
 export function trimProgressiveCache(keepBytes = 0) {
   for (const [key, buffer] of bufferCache) {
     if (bufferCacheBytes <= keepBytes) break;
 
     bufferCache.delete(key);
     bufferCacheBytes -= buffer.byteLength;
+  }
+
+  if (keepBytes === 0) {
+    sizeCache.clear();
   }
 }
 

@@ -1,9 +1,23 @@
+import {
+  finishWaveform, getLoadedHmpWasm, getWaveformPeaks, loadHmpWasm, pushWaveformSamples, startWaveform,
+} from '../hmpWasm';
+
 export const WAVEFORM_SAMPLES_COUNT = 100;
 export const WAVEFORM_BYTES_LENGTH = Math.ceil((WAVEFORM_SAMPLES_COUNT * 5) / 8); // 63
 const DOWNSAMPLE_THRESHOLD = WAVEFORM_SAMPLES_COUNT * 2; // 200
 const PEAK_SCALE = 32767;
 const NORM_PEAK_MULTIPLIER = 1.8;
 const MIN_NORM_PEAK = 2500;
+
+let wasmLoadStarted = false;
+// The WASM waveform state is global, so only one analyser can use it at a time.
+let wasmSessionToken: object | undefined;
+
+function ensureWasmLoad() {
+  if (wasmLoadStarted) return;
+  wasmLoadStarted = true;
+  void loadHmpWasm();
+}
 
 export default class WaveformAnalyser {
   onPeak?: (peak: number) => void;
@@ -18,8 +32,32 @@ export default class WaveformAnalyser {
 
   private isFinished = false;
 
+  private isWasmActive = false;
+
+  private wasmToken?: object;
+
+  constructor() {
+    ensureWasmLoad();
+    const wasm = getLoadedHmpWasm();
+    if (wasm && !wasmSessionToken && startWaveform(wasm)) {
+      this.wasmToken = {};
+      wasmSessionToken = this.wasmToken;
+      this.isWasmActive = true;
+    }
+  }
+
   pushSamples(samples: Float32Array) {
     if (this.isFinished) return;
+
+    if (this.isWasmActive) {
+      const blockMax = pushWaveformSamples(getLoadedHmpWasm(), samples);
+      if (blockMax === undefined) {
+        this.releaseWasm();
+      } else {
+        this.onPeak?.(blockMax);
+        return;
+      }
+    }
 
     const len = samples.length;
     let profilePeak = this.currentPeak;
@@ -58,12 +96,24 @@ export default class WaveformAnalyser {
   // Snapshot of the current per-bucket peaks (raw int amplitudes ~0..32767).
   // The recording UI reads this to show the full waveform during pause/playback
   getCurrentPeaks(): number[] {
+    if (this.isWasmActive) {
+      const peaks = getWaveformPeaks(getLoadedHmpWasm());
+      if (peaks) return peaks;
+    }
     return this.peaks.slice();
   }
 
   finish(): Uint8Array {
     if (this.isFinished) return new Uint8Array(WAVEFORM_BYTES_LENGTH);
     this.isFinished = true;
+
+    const wasmResult = this.isWasmActive ? finishWaveform(getLoadedHmpWasm()) : undefined;
+    if (wasmResult) {
+      const peaks = getWaveformPeaks(getLoadedHmpWasm());
+      if (peaks) this.peaks = peaks;
+    }
+    this.releaseWasm();
+    if (wasmResult) return wasmResult;
 
     const peaks = downsamplePeaks(this.peaks, WAVEFORM_SAMPLES_COUNT);
     while (peaks.length < WAVEFORM_SAMPLES_COUNT) peaks.push(0);
@@ -87,6 +137,12 @@ export default class WaveformAnalyser {
     }
 
     return result;
+  }
+
+  private releaseWasm() {
+    if (this.wasmToken && wasmSessionToken === this.wasmToken) wasmSessionToken = undefined;
+    this.wasmToken = undefined;
+    this.isWasmActive = false;
   }
 }
 

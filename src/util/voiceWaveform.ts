@@ -6,6 +6,7 @@ import { ApiMediaFormat } from '../api/types';
 import { getMediaHash } from '../global/helpers';
 import WaveformAnalyser from './voiceRecording/waveformAnalyser';
 import { fetchBlob } from './files';
+import { loadHmpWasm } from './hmpWasm';
 import * as mediaLoader from './mediaLoader';
 
 import LimitedMap from './primitives/LimitedMap';
@@ -16,7 +17,7 @@ export const MAX_GENERATED_WAVEFORM_DURATION = 10 * 60;
 export const MAX_GENERATED_WAVEFORM_SIZE = 4 * 1024 * 1024;
 // Peaks survive downsampling well, and decoding at a low rate keeps the buffer small
 const DECODE_SAMPLE_RATE = 8000;
-const CACHE_LIMIT = 500;
+const CACHE_LIMIT = 150;
 
 const waveformCache = new LimitedMap<string, number[] | undefined>(CACHE_LIMIT);
 const pendingWaveforms = new Map<string, Promise<number[] | undefined>>();
@@ -86,6 +87,7 @@ async function buildWaveformFromAudio(voice: ApiVoice) {
   // Analysis is synchronous, so it waits out any animation started while decoding
   await waitForFullyIdle();
 
+  await loadHmpWasm();
   const analyser = new WaveformAnalyser();
   analyser.pushSamples(audioBuffer.getChannelData(0));
 

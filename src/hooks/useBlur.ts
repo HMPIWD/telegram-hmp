@@ -1,17 +1,15 @@
 import { useEffect, useRef } from '../lib/teact/teact';
 
 import fastBlur from '../lib/fastBlur';
+import { blurCache } from '../util/blurCache';
 import { imgToCanvas } from '../util/files';
 import useForceUpdate from './useForceUpdate';
 
 const RADIUS = 2;
 const ITERATIONS = 2;
-const MAX_CACHE_SIZE = 1000;
-
-const cache = new Map<string, string>();
 
 export default function useBlur(dataUri?: string, isDisabled = false, delay?: number) {
-  const blurredRef = useRef<string | undefined>(dataUri ? cache.get(dataUri) : undefined);
+  const blurredRef = useRef<string | undefined>(dataUri ? blurCache.get(dataUri) : undefined);
   const timeoutRef = useRef<number>();
   const forceUpdate = useForceUpdate();
 
@@ -36,10 +34,7 @@ export default function useBlur(dataUri?: string, isDisabled = false, delay?: nu
       blurredRef.current = blurredDataUri;
       forceUpdate();
 
-      if (cache.size >= MAX_CACHE_SIZE) {
-        cache.clear();
-      }
-      cache.set(dataUri, blurredDataUri);
+      blurCache.set(dataUri, blurredDataUri);
     };
 
     if (delay) {

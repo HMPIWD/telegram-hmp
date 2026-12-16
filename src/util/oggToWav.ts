@@ -7,11 +7,26 @@ const BIT_DEPTH = 16;
 export async function oggToWav(opusData: Blob): Promise<Blob> {
   const arrayBuffer = await new Response(opusData).arrayBuffer();
 
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const typedArray = new Uint8Array(arrayBuffer);
 
     let decoderWorker: Worker | undefined = new Worker(decoderWorkerUrl);
     let wavWorker: Worker | undefined = new Worker(waveWorkerUrl);
+
+    const cleanup = () => {
+      decoderWorker?.terminate();
+      decoderWorker = undefined;
+      wavWorker?.terminate();
+      wavWorker = undefined;
+    };
+
+    const fail = () => {
+      cleanup();
+      reject(new Error('Failed to convert Opus to WAV'));
+    };
+
+    decoderWorker.onerror = fail;
+    wavWorker.onerror = fail;
 
     decoderWorker.onmessage = (e) => {
       // eslint-disable-next-line no-null/no-null
@@ -32,12 +47,8 @@ export async function oggToWav(opusData: Blob): Promise<Blob> {
 
     wavWorker.onmessage = (e) => {
       if (e.data.message === 'page') {
+        cleanup();
         resolve(new Blob([e.data.page], { type: 'audio/wav' }));
-
-        decoderWorker!.terminate();
-        decoderWorker = undefined;
-        wavWorker!.terminate();
-        wavWorker = undefined;
       }
     };
 

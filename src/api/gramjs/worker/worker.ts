@@ -6,6 +6,7 @@ import type { OriginMessageEvent, WorkerPayload } from './types';
 
 import { DEBUG } from '../../../config';
 import { DEBUG_LEVELS } from '../../../util/debugConsole';
+import { loadHmpWasm } from '../../../util/hmpWasm';
 import { throttleWithTickEnd } from '../../../util/schedulers';
 import { buildApiError, log } from '../helpers/misc';
 import { callApi, cancelApiProgress, initApi } from '../methods/init';
@@ -38,6 +39,7 @@ function disableDebugLog() {
 }
 
 handleErrors();
+void loadHmpWasm();
 
 let pendingPayloads: WorkerPayload[] = [];
 let pendingTransferables: Transferable[] = [];

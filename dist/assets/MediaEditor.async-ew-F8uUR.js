@@ -1,0 +1,2 @@
+import{EO as e,Xr as t,Zr as n}from"./index-zTGwSMQ0.js";var r=`C:/Users/HMPIWD/Desktop/Prog/hmp-msg/telegram-hmp/src/components/ui/mediaEditor/MediaEditor.async.tsx`,i=i=>{let a=t(n.Extra,`MediaEditor`,!i.isOpen);return a?e(a,{...i},void 0,!1,{fileName:r,lineNumber:10,columnNumber:24},void 0):void 0};export{i as t};
+//# sourceMappingURL=MediaEditor.async-ew-F8uUR.js.map

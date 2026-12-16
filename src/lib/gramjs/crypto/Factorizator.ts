@@ -1,3 +1,4 @@
+import { findPqFactor, getLoadedHmpWasm } from '../../../util/hmpWasm';
 import { SecurityError } from '../errors';
 
 import { modExp } from '../Helpers';
@@ -16,8 +17,10 @@ export class Factorizator {
 
     // Bound Pollard-Brent work because `pq` is unauthenticated
     // https://core.telegram.org/mtproto/auth_key#proof-of-work
+    const wasm = getLoadedHmpWasm();
     for (let attempt = 0; attempt < MAX_FACTORIZATION_ATTEMPTS; attempt++) {
-      const factor = findFactor(pq, attempt);
+      const wasmFactor = wasm ? findPqFactor(wasm, pq, attempt) : undefined;
+      const factor = wasmFactor ? wasmFactor.factor : findFactor(pq, attempt);
       if (factor === undefined) continue;
 
       const cofactor = pq / factor;
