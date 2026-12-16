@@ -3,6 +3,7 @@ import { getPendingWebLogin } from './util/routing';
 import { webLoginHandoffPromise } from './util/webLoginHandoff';
 import './util/handleError';
 import './util/setupServiceWorker';
+import './util/hmpMemory';
 import './global/init';
 
 import TeactDOM from './lib/teact/teact-dom';

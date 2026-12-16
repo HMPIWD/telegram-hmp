@@ -63,6 +63,10 @@ function trimMemoryCache(limit: number) {
   }
 }
 
+export function trimIdleMemoryCache() {
+  trimMemoryCache(IDLE_TRIM_KEEP_ENTRIES);
+}
+
 export function fetch<T extends ApiMediaFormat>(
   url: string,
   mediaFormat: T,

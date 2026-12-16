@@ -5,14 +5,26 @@ import { callApi } from '../api/gramjs';
 const MB = 1024 * 1024;
 const DEFAULT_PART_SIZE = 0.25 * MB;
 const MAX_END_TO_CACHE = 5 * MB - 1; // We only cache the first 5 MB of each file
-// Fits the stories the ribbon preloads, 5 per peer at 2 MB each, for about 20 peers
-const MAX_CACHE_BYTES = 200 * MB;
+// The story ribbon prefetches 5 videos per peer, 2 MB each. The prefetch is best-effort, so older
+// chunks are evicted first and a cache miss only delays playback until the chunk is fetched again.
+const MAX_CACHE_BYTES = 64 * MB;
 
 // Iterates from the least recently used chunk
 const bufferCache = new Map<string, ArrayBuffer>();
 let bufferCacheBytes = 0;
 const sizeCache = new Map<string, number>();
 const pendingRequests = new Map<string, Promise<{ arrayBuffer?: ArrayBuffer; fullSize?: number } | undefined>>();
+
+// Dozens of prefetched stories can pin most of MAX_CACHE_BYTES. Everything here is re-downloadable,
+// so a background page drops it instead of keeping the buffers alive.
+export function trimProgressiveCache(keepBytes = 0) {
+  for (const [key, buffer] of bufferCache) {
+    if (bufferCacheBytes <= keepBytes) break;
+
+    bufferCache.delete(key);
+    bufferCacheBytes -= buffer.byteLength;
+  }
+}
 
 export async function* makeProgressiveLoader(
   url: string,
