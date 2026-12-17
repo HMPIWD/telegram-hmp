@@ -221,15 +221,18 @@ export async function onRequest(context) {
       },
       secret
     );
-    const response = await next();
-    const headers = new Headers(response.headers);
-    headers.append(
-      'Set-Cookie',
-      `${COOKIE_NAME}=${cookieValue}; Max-Age=${SESSION_TTL_SEC}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned`
-    );
-    headers.set('Cache-Control', 'no-store');
-    headers.set('Referrer-Policy', 'no-referrer');
-    return new Response(response.body, { status: response.status, headers });
+    // Redirect to the same URL without hmp_token: the Supabase access token
+    // must not stay in the iframe URL, browser history, referrers or logs.
+    const cleanUrl = new URL(request.url);
+    cleanUrl.searchParams.delete('hmp_token');
+    const headers = new Headers({
+      Location: `${cleanUrl.pathname}${cleanUrl.search}`,
+      'Set-Cookie': `${COOKIE_NAME}=${cookieValue}; Max-Age=${SESSION_TTL_SEC}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned`,
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    return new Response(null, { status: 302, headers });
   }
 
   // 2. Cookie session for all subsequent requests.

@@ -13,9 +13,12 @@ Cloudflare Pages Function `functions/_middleware.js`.
    - класс пользователя `trusted` или `owner`;
    - если у пользователя включена 2FA (TOTP), сессия должна быть `aal2`
      (пройден шаг с кодом).
-3. Middleware выдаёт подписанную HttpOnly+Partitioned cookie на 1 час. Все
-   последующие запросы (JS/CSS/медиа) требуют эту cookie.
+3. Middleware выдаёт подписанную HttpOnly+Partitioned cookie на 1 час и
+   отвечает 302-редиректом на тот же URL без `hmp_token` (чтобы токен не остался
+   в адресной строке iframe, истории и логах). Все последующие запросы
+   (JS/CSS/медиа) требуют эту cookie.
 4. Прямой заход в браузере без токена/cookie получает 403-заглушку.
+   Если секрет `HMP_BRIDGE_SECRET` не задан — 500 (fail closed).
 
 ## Обязательные env-переменные Cloudflare Pages
 
